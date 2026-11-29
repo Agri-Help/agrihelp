@@ -1,6 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { Orbitron } from "next/font/google";
 import { RegistraSW } from "@/components/RegistraSW";
+import { Apertura } from "@/components/Apertura";
+
+const orbitron = Orbitron({ subsets: ["latin"], weight: ["500", "800"], variable: "--font-orbitron", display: "swap" });
+
+// Se l'animazione di apertura è già stata vista in questa scheda, la nasconde prima che compaia.
+const saltaApertura = `try{if(sessionStorage.getItem("agridiag-apertura"))document.documentElement.classList.add("senza-apertura")}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "AgriDiag",
@@ -18,8 +25,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="it">
+    <html lang="it" className={orbitron.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: saltaApertura }} />
+      </head>
       <body className="antialiased">
+        <Apertura />
         {children}
         <RegistraSW />
       </body>
