@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { invitaCliente } from "../azioni";
+import { abilitaAccount, invitaCliente } from "../azioni";
 
 export default async function Clienti({ searchParams }: { searchParams: Promise<{ errore?: string; q?: string }> }) {
   const { errore, q } = await searchParams;
@@ -8,6 +8,14 @@ export default async function Clienti({ searchParams }: { searchParams: Promise<
   if (q) query = query.or(`nome.ilike.%${q.replace(/[%,()]/g, "")}%,email.ilike.%${q.replace(/[%,()]/g, "")}%,azienda.ilike.%${q.replace(/[%,()]/g, "")}%`);
   const { data } = await query;
   const clienti = data || [];
+
+  // Account che possono fare l'accesso ma non hanno la scheda cliente (vedono "indirizzo non abilitato")
+  const sb = supabaseAdmin();
+  const { data: tutteSchede } = await sb.from("profili").select("id,email");
+  const conScheda = new Set((tutteSchede || []).map((p) => p.id));
+  const emailSchede = new Map((tutteSchede || []).map((p) => [String(p.email).toLowerCase(), p.id]));
+  const { data: lista } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 });
+  const senzaScheda = (lista?.users || []).filter((u) => !conScheda.has(u.id) && u.email);
 
   return (
     <div className="flex flex-col gap-5">
@@ -34,6 +42,26 @@ export default async function Clienti({ searchParams }: { searchParams: Promise<
           <button className="bottone sm:col-span-2">Invia invito</button>
         </form>
       </details>
+
+      {senzaScheda.length > 0 && (
+        <div className="scheda flex flex-col gap-2 border-amber-300 bg-amber-50">
+          <div className="font-semibold">⚠️ Account che non riescono a entrare</div>
+          <p className="text-sm text-slate-700">
+            Queste email hanno un account ma nessuna scheda cliente: chi le usa vede &quot;indirizzo non abilitato&quot;. Premi
+            &quot;Abilita&quot; per farli entrare.
+          </p>
+          {senzaScheda.map((u) => (
+            <form key={u.id} action={abilitaAccount} className="flex flex-wrap items-center gap-2 border-t border-amber-200 pt-2">
+              <input type="hidden" name="id" value={u.id} />
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {u.email}
+                {emailSchede.has(u.email!.toLowerCase()) && <span className="text-slate-600"> (ha già una scheda: la collego)</span>}
+              </span>
+              <button className="bottone">Abilita</button>
+            </form>
+          ))}
+        </div>
+      )}
 
       <form className="flex gap-2">
         <input name="q" defaultValue={q} className="campo-input" placeholder="Cerca per nome, email, azienda" />

@@ -26,6 +26,7 @@ export default async function SchedaCliente({ params, searchParams }: { params: 
       {ok === "invitato" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Invito inviato a {c.email}. Riceverà un&apos;email per entrare.</p>}
       {ok === "reinviato" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Invito inviato di nuovo.</p>}
       {ok === "gia-registrato" && <p className="rounded-lg bg-tenue p-3">Questo cliente è già registrato: l&apos;invito non parte di nuovo. Usa qui sotto &quot;Crea link di accesso&quot; oppure scegli una password per lui.</p>}
+      {ok === "abilitato" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Account abilitato: ora {c.email} può entrare. Controlla nome, macchine e gettoni qui sotto.</p>}
       {ok === "password" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Password salvata. Il cliente entra dalla pagina di accesso con {c.email} e questa password.</p>}
       {ok === "password-corta" && <p className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-700">La password deve avere almeno 6 caratteri.</p>}
       {ok === "password-errore" && <p className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-700">Non sono riuscito a salvare la password. Riprova con una più lunga.</p>}
