@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { richiediAdmin } from "@/lib/auth";
+import { richiediAdmin, ricollegaScheda } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { riassumiCaso, type BozzaEsperienza } from "@/lib/riassumi";
 import { spiegaErroreAnthropic } from "@/lib/assistente";
@@ -138,6 +138,24 @@ export async function creaLinkAccesso(id: string): Promise<{ link?: string; erro
   if (r.error) r = await sb.auth.admin.generateLink({ type: "invite", email: p.email, options: { redirectTo } });
   if (r.error || !r.data.properties?.action_link) return { errore: `Non riesco a creare il link: ${r.error?.message ?? "risposta vuota"}` };
   return { link: r.data.properties.action_link };
+}
+
+/** Un account che può già entrare ma non ha la scheda cliente: lo abilito (o gli sposto la scheda con la stessa email). */
+export async function abilitaAccount(f: FormData) {
+  await richiediAdmin();
+  const id = s(f, "id");
+  const sb = supabaseAdmin();
+  const { data } = await sb.auth.admin.getUserById(id);
+  const email = data?.user?.email?.toLowerCase();
+  if (!email) redirect(`/admin/clienti?errore=${encodeURIComponent("Account non trovato.")}`);
+  const spostata = await ricollegaScheda(id, email, true);
+  if (!spostata) {
+    const { error } = await sb.from("profili").insert({ id, email, nome: "", ruolo: "cliente", attivo: true, gettoni: 0 });
+    if (error) redirect(`/admin/clienti?errore=${encodeURIComponent(error.message)}`);
+    await sb.rpc("ricarica_gettoni", { p_cliente: id, p_quantita: 100, p_motivo: "Gettoni iniziali" });
+  }
+  revalidatePath("/admin/clienti");
+  redirect(`/admin/clienti/${id}?ok=abilitato`);
 }
 
 // ---------- MACCHINE ----------
