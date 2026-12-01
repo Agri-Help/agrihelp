@@ -10,6 +10,10 @@ export async function GET(req: Request) {
   const tokenHash = url.searchParams.get("token_hash");
   const tipo = url.searchParams.get("type") as EmailOtpType | null;
 
+  // Link scaduto o già usato
+  if (url.searchParams.get("error") || url.searchParams.get("error_description"))
+    return NextResponse.redirect(new URL("/accedi?errore=link", url.origin));
+
   // Nessun parametro: le chiavi possono essere dopo il "#", le legge la pagina di accesso
   if (!code && !tokenHash) return NextResponse.redirect(new URL("/accedi", url.origin));
 

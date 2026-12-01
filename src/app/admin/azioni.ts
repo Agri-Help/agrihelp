@@ -5,6 +5,7 @@ import { richiediAdmin } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { riassumiCaso, type BozzaEsperienza } from "@/lib/riassumi";
 import { spiegaErroreAnthropic } from "@/lib/assistente";
+import { indirizzoSito } from "@/lib/sito";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const n = (f: FormData, k: string) => {
@@ -19,7 +20,7 @@ export async function invitaCliente(f: FormData) {
   const sb = supabaseAdmin();
   const email = s(f, "email").toLowerCase();
   if (!email) throw new Error("Email obbligatoria");
-  const sito = process.env.NEXT_PUBLIC_SITE_URL || "";
+  const sito = await indirizzoSito();
 
   let userId: string | null = null;
   const { data, error } = await sb.auth.admin.inviteUserByEmail(email, { redirectTo: `${sito}/auth/callback` });
@@ -108,9 +109,35 @@ export async function reinviaInvito(f: FormData) {
   await richiediAdmin();
   const email = s(f, "email");
   const id = s(f, "id");
-  const sito = process.env.NEXT_PUBLIC_SITE_URL || "";
+  const sito = await indirizzoSito();
   const { error } = await supabaseAdmin().auth.admin.inviteUserByEmail(email, { redirectTo: `${sito}/auth/callback` });
   redirect(`/admin/clienti/${id}?ok=${error ? "gia-registrato" : "reinviato"}`);
+}
+
+/** Il tecnico sceglie una password per il cliente: poi il cliente entra con email e password. */
+export async function impostaPassword(f: FormData) {
+  await richiediAdmin();
+  const id = s(f, "id");
+  const password = s(f, "password");
+  if (password.length < 6) redirect(`/admin/clienti/${id}?ok=password-corta`);
+  const sb = supabaseAdmin();
+  const { data: p } = await sb.from("profili").select("ruolo").eq("id", id).maybeSingle();
+  if (!p || p.ruolo === "admin") redirect(`/admin/clienti/${id}`);
+  const { error } = await sb.auth.admin.updateUserById(id, { password, email_confirm: true });
+  redirect(`/admin/clienti/${id}?ok=${error ? "password-errore" : "password"}`);
+}
+
+/** Link di accesso da mandare al cliente (WhatsApp, SMS…). Vale una volta sola e scade in poche ore. */
+export async function creaLinkAccesso(id: string): Promise<{ link?: string; errore?: string }> {
+  await richiediAdmin();
+  const sb = supabaseAdmin();
+  const { data: p } = await sb.from("profili").select("email,ruolo").eq("id", id).maybeSingle();
+  if (!p || p.ruolo === "admin") return { errore: "Cliente non trovato." };
+  const redirectTo = `${await indirizzoSito()}/auth/callback`;
+  let r = await sb.auth.admin.generateLink({ type: "magiclink", email: p.email, options: { redirectTo } });
+  if (r.error) r = await sb.auth.admin.generateLink({ type: "invite", email: p.email, options: { redirectTo } });
+  if (r.error || !r.data.properties?.action_link) return { errore: `Non riesco a creare il link: ${r.error?.message ?? "risposta vuota"}` };
+  return { link: r.data.properties.action_link };
 }
 
 // ---------- MACCHINE ----------
