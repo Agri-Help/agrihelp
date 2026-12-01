@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { clienteAnthropic } from "./assistente";
 import { CATEGORIE, ID_CATEGORIE, ID_TIPI, MODELLI_NOTI, TIPI, tipoMacchina, type Proposta } from "./categorie";
 import { supabaseAdmin } from "./supabase/server";
+import { istruzioneStrumento, leggiStrumento } from "./strumentoObbligato";
 
 const MODELLO = (process.env.CLAUDE_MODEL || "").trim() || "claude-opus-5-5";
 
@@ -43,9 +44,9 @@ export async function proponiClassificazione(documentoId: string): Promise<Propo
 
   const risposta = await clienteAnthropic().messages.create({
     model: MODELLO,
-    max_tokens: 1000,
+    max_tokens: 3000,
     tools: [STRUMENTO],
-    tool_choice: { type: "tool", name: STRUMENTO.name },
+    tool_choice: { type: "auto" },
     messages: [
       {
         role: "user",
@@ -56,14 +57,13 @@ export async function proponiClassificazione(documentoId: string): Promise<Propo
           Object.entries(MODELLI_NOTI).map(([m, l]) => `${m}: ${l.map((x) => `${x} (${tipoMacchina(m, x)})`).join(", ")}`).join("\n") +
           `\n\n` +
           `Nome del file: ${doc.titolo}\nPagine: ${doc.pagine}\nDati già inseriti: tipo=${doc.tipo}, marca=${doc.marca || "-"}, modelli=${doc.modelli || "-"}\n\n` +
-          (testo || "(nessun testo leggibile nelle prime pagine)"),
+          (testo || "(nessun testo leggibile nelle prime pagine)") +
+          istruzioneStrumento(STRUMENTO.name),
       },
     ],
   });
 
-  const blocco = risposta.content.find((b) => b.type === "tool_use");
-  if (!blocco || blocco.type !== "tool_use") throw new Error("Nessuna proposta ricevuta");
-  const x = blocco.input as Record<string, unknown>;
+  const x = leggiStrumento(risposta, STRUMENTO.name);
   const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
   const proposta: Proposta = {
     titolo: str(x.titolo, 120) || doc.titolo,
