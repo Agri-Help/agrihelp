@@ -4,6 +4,7 @@ import { supabaseAdmin } from "./supabase/server";
 import type { Fonte, Macchina, Messaggio, Profilo } from "./tipi";
 import { nomeMacchina } from "./tipi";
 import { CATEGORIE, nomeCategoria, nomeTipo } from "./categorie";
+import { indirizzoSito } from "./sito";
 
 const MODELLO = (process.env.CLAUDE_MODEL || "").trim() || "claude-opus-5-5";
 
@@ -556,7 +557,7 @@ export async function avvisaTecnico(testo: string, conversazioneId: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chat = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chat) return;
-  const sito = process.env.NEXT_PUBLIC_SITE_URL || "";
+  const sito = await indirizzoSito();
   try {
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",

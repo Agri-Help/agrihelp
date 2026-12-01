@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { nomeMacchina, type Macchina } from "@/lib/tipi";
-import { aggiornaCliente, aggiungiMacchina, cambiaAccesso, eliminaMacchina, reinviaInvito, ricaricaGettoni } from "../../azioni";
+import { aggiornaCliente, aggiungiMacchina, cambiaAccesso, eliminaMacchina, impostaPassword, reinviaInvito, ricaricaGettoni } from "../../azioni";
+import LinkAccesso from "./LinkAccesso";
 
 export default async function SchedaCliente({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
   const { id } = await params;
@@ -10,18 +11,24 @@ export default async function SchedaCliente({ params, searchParams }: { params: 
   const sb = supabaseAdmin();
   const { data: c } = await sb.from("profili").select("*").eq("id", id).maybeSingle();
   if (!c) notFound();
-  const [{ data: macchine }, { data: movimenti }, { data: conv }] = await Promise.all([
+  const [{ data: macchine }, { data: movimenti }, { data: conv }, { data: account }] = await Promise.all([
     sb.from("macchine").select("*").eq("cliente_id", id).order("creato_il"),
     sb.from("movimenti_gettoni").select("*").eq("cliente_id", id).order("creato_il", { ascending: false }).limit(30),
     sb.from("conversazioni").select("id,titolo,stato,aggiornato_il").eq("cliente_id", id).order("aggiornato_il", { ascending: false }).limit(20),
+    sb.auth.admin.getUserById(id),
   ]);
+  const utente = account?.user;
+  const data = (d?: string | null) => (d ? new Date(d).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Rome" }) : "");
 
   return (
     <div className="flex flex-col gap-4">
       <Link href="/admin/clienti" className="text-sm text-slate-600">← Clienti</Link>
       {ok === "invitato" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Invito inviato a {c.email}. Riceverà un&apos;email per entrare.</p>}
       {ok === "reinviato" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Invito inviato di nuovo.</p>}
-      {ok === "gia-registrato" && <p className="rounded-lg bg-tenue p-3">Questo cliente è già registrato: può entrare da solo dalla pagina di accesso, scrivendo la sua email e il codice che riceve.</p>}
+      {ok === "gia-registrato" && <p className="rounded-lg bg-tenue p-3">Questo cliente è già registrato: l&apos;invito non parte di nuovo. Usa qui sotto &quot;Crea link di accesso&quot; oppure scegli una password per lui.</p>}
+      {ok === "password" && <p className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800">Password salvata. Il cliente entra dalla pagina di accesso con {c.email} e questa password.</p>}
+      {ok === "password-corta" && <p className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-700">La password deve avere almeno 6 caratteri.</p>}
+      {ok === "password-errore" && <p className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-700">Non sono riuscito a salvare la password. Riprova con una più lunga.</p>}
 
       <div className="scheda flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
@@ -29,6 +36,28 @@ export default async function SchedaCliente({ params, searchParams }: { params: 
           <div className="text-sm text-slate-600">{c.email}{c.telefono ? ` · ${c.telefono}` : ""}</div>
         </div>
         <div className="text-2xl font-bold">🎟️ {c.gettoni}</div>
+      </div>
+
+      {/* Accesso */}
+      <div className="scheda flex flex-col gap-3">
+        <div className="font-semibold">Accesso del cliente</div>
+        <p className="text-sm">
+          {!utente
+            ? "⚠️ Account di accesso non trovato: reinvia l'invito."
+            : utente.last_sign_in_at
+              ? `✅ È già entrato (ultimo accesso ${data(utente.last_sign_in_at)}).`
+              : utente.email_confirmed_at
+                ? "🟡 Account pronto, ma non è ancora entrato."
+                : "🟡 Invito inviato, non ancora aperto."}
+          {!c.attivo && " 🚫 Accesso bloccato."}
+        </p>
+        <LinkAccesso id={id} />
+        <form action={impostaPassword} className="flex flex-wrap gap-2">
+          <input type="hidden" name="id" value={id} />
+          <input name="password" type="text" minLength={6} autoComplete="off" className="campo-input flex-1" placeholder="Oppure scegli una password per lui (min. 6)" required />
+          <button className="bottone-secondario">🔑 Salva password</button>
+        </form>
+        <p className="text-xs text-slate-600">Con la password il cliente entra dalla pagina iniziale scrivendo la sua email ({c.email}) e la password.</p>
       </div>
 
       {/* Gettoni */}
