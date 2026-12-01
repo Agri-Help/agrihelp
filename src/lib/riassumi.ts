@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { clienteAnthropic } from "./assistente";
 import { supabaseAdmin } from "./supabase/server";
+import { istruzioneStrumento, leggiStrumento } from "./strumentoObbligato";
 
 const MODELLO = (process.env.CLAUDE_MODEL || "").trim() || "claude-opus-5-5";
 
@@ -50,9 +51,9 @@ export async function riassumiCaso(conversazioneId: string): Promise<BozzaEsperi
 
   const risposta = await clienteAnthropic().messages.create({
     model: MODELLO,
-    max_tokens: 1500,
+    max_tokens: 4000,
     tools: [STRUMENTO],
-    tool_choice: { type: "tool", name: STRUMENTO.name },
+    tool_choice: { type: "auto" },
     messages: [
       {
         role: "user",
@@ -66,14 +67,13 @@ export async function riassumiCaso(conversazioneId: string): Promise<BozzaEsperi
           `Titolo del caso: ${c.titolo || "-"}\n` +
           `Macchina del cliente: ${m ? `${m.marca} ${m.modello}${m.guida_satellitare ? ` · guida: ${m.guida_satellitare}` : ""}` : "non indicata"}\n` +
           (c.motivo_tecnico ? `Motivo del passaggio al tecnico:\n${c.motivo_tecnico}\n` : "") +
-          `\nCONVERSAZIONE:\n${chat || "(vuota)"}`,
+          `\nCONVERSAZIONE:\n${chat || "(vuota)"}` +
+          istruzioneStrumento(STRUMENTO.name),
       },
     ],
   });
 
-  const blocco = risposta.content.find((b) => b.type === "tool_use");
-  if (!blocco || blocco.type !== "tool_use") throw new Error("Nessuna bozza ricevuta");
-  const x = blocco.input as Record<string, unknown>;
+  const x = leggiStrumento(risposta, STRUMENTO.name);
   const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
   return {
     titolo: str(x.titolo, 120) || c.titolo || "",
