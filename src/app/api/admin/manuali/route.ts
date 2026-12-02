@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 type Corpo =
-  | { azione: "crea"; titolo: string; tipo: string; categoria?: string; marca?: string; modelli?: string; link_drive?: string; pagine: number }
+  | { azione: "crea"; titolo: string; tipo: string; categoria?: string; marca?: string; modelli?: string; link_drive?: string; drive_file_id?: string; pagine: number }
   | { azione: "pagine"; documento_id: string; pagine: { pagina: number; testo: string }[] }
   | { azione: "proponi"; documento_id: string }
   | { azione: "immagine"; documento_id: string; pagina: number; dati: string }
@@ -32,13 +32,17 @@ export async function POST(req: Request) {
         marca: corpo.marca || null,
         modelli: corpo.modelli || null,
         link_drive: corpo.link_drive || null,
+        drive_file_id: corpo.drive_file_id || null,
         pagine: corpo.pagine,
         // la categoria si salva solo se scelta (così funziona anche prima dell'aggiornamento del database)
         ...(corpo.categoria && ID_CATEGORIE.includes(corpo.categoria) ? { categoria: corpo.categoria } : {}),
       })
       .select("id")
       .single();
-    if (error) return NextResponse.json({ errore: error.message }, { status: 500 });
+    if (error) {
+      const m = /drive_file_id/.test(error.message) && /duplicate|unique/i.test(error.message) ? "questo file di Drive è già nell'app" : error.message;
+      return NextResponse.json({ errore: m }, { status: 500 });
+    }
     return NextResponse.json({ id: data.id });
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 export type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
-type DocPdf = Awaited<ReturnType<PdfJs["getDocument"]>["promise"]>;
+export type DocPdf = Awaited<ReturnType<PdfJs["getDocument"]>["promise"]>;
 
 /**
  * PDF.js completo (versione 6.4.299, "legacy" per i browser meno recenti) con un worker separato:
@@ -19,12 +19,67 @@ export async function caricaPdfJs(): Promise<PdfJs> {
  * così funzionano anche manuali da centinaia di MB.
  */
 export async function apriPdf(pdfjs: PdfJs, f: File): Promise<DocPdf> {
-  const iniziale = new Uint8Array(await f.slice(0, Math.min(f.size, 1 << 20)).arrayBuffer());
-  const trasporto = new pdfjs.PDFDataRangeTransport(f.size, iniziale);
+  return apriPdfA(pdfjs, f.size, async (inizio, fine) => new Uint8Array(await f.slice(inizio, fine).arrayBuffer()));
+}
+
+const PEZZO_DRIVE = 2 << 20; // il server manda al massimo pochi MB per volta
+
+/** Legge un pezzo (byte da "inizio" a "fine" escluso) di un PDF su Google Drive, riprovando se la rete fa i capricci. */
+async function pezzoDrive(id: string, inizio: number, fine: number): Promise<{ dati: Uint8Array; totale: number }> {
+  let ultimo: unknown;
+  for (let tentativo = 0; tentativo < 4; tentativo++) {
+    try {
+      const r = await fetch(`/api/admin/drive/file?id=${encodeURIComponent(id)}&da=${inizio}&a=${fine - 1}`);
+      if (!r.ok) {
+        const m = (await r.json().catch(() => ({}))).errore || `errore ${r.status}`;
+        if (r.status < 500) throw Object.assign(new Error(m), { definitivo: true });
+        throw new Error(m);
+      }
+      return { dati: new Uint8Array(await r.arrayBuffer()), totale: Number(r.headers.get("x-dimensione")) || 0 };
+    } catch (e) {
+      ultimo = e;
+      if ((e as { definitivo?: boolean }).definitivo) break;
+      await new Promise((ok) => setTimeout(ok, 1500 * (tentativo + 1)));
+    }
+  }
+  throw ultimo instanceof Error ? ultimo : new Error("lettura da Drive non riuscita");
+}
+
+/** Apre un PDF che sta su Google Drive, scaricandolo a pezzi solo quando servono. */
+export async function apriPdfDaDrive(pdfjs: PdfJs, id: string): Promise<DocPdf> {
+  const primo = await pezzoDrive(id, 0, 1 << 20);
+  const totale = primo.totale || primo.dati.length;
+  return apriPdfA(
+    pdfjs,
+    totale,
+    async (inizio, fine) => {
+      const parti: Uint8Array[] = [];
+      for (let da = inizio; da < fine; da += PEZZO_DRIVE) parti.push((await pezzoDrive(id, da, Math.min(fine, da + PEZZO_DRIVE))).dati);
+      if (parti.length === 1) return parti[0];
+      const tutto = new Uint8Array(parti.reduce((n, p) => n + p.length, 0));
+      let pos = 0;
+      for (const p of parti) {
+        tutto.set(p, pos);
+        pos += p.length;
+      }
+      return tutto;
+    },
+    primo.dati.slice(0, Math.min(totale, 1 << 20)),
+  );
+}
+
+async function apriPdfA(
+  pdfjs: PdfJs,
+  dimensione: number,
+  leggi: (inizio: number, fine: number) => Promise<Uint8Array>,
+  iniziale?: Uint8Array,
+): Promise<DocPdf> {
+  const trasporto = new pdfjs.PDFDataRangeTransport(dimensione, iniziale ?? (await leggi(0, Math.min(dimensione, 1 << 20))));
   trasporto.requestDataRange = (inizio: number, fine: number) => {
-    f.slice(inizio, fine)
-      .arrayBuffer()
-      .then((b) => trasporto.onDataRange(inizio, new Uint8Array(b)));
+    leggi(inizio, fine).then(
+      (b) => trasporto.onDataRange(inizio, b),
+      (e) => console.error("Lettura PDF non riuscita", inizio, fine, e),
+    );
   };
   return pdfjs.getDocument({
     range: trasporto,
@@ -40,7 +95,7 @@ export async function apriPdf(pdfjs: PdfJs, f: File): Promise<DocPdf> {
 }
 
 /** Rifiuta la promessa se non finisce entro "ms" millisecondi. */
-function entro<T>(p: Promise<T>, ms: number, msg: string, annulla?: () => void): Promise<T> {
+export function entro<T>(p: Promise<T>, ms: number, msg: string, annulla?: () => void): Promise<T> {
   return new Promise((ok, ko) => {
     const t = setTimeout(() => {
       annulla?.();

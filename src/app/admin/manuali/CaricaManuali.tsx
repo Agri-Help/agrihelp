@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIE, TIPI, idElencoModelli } from "@/lib/categorie";
-import { apriPdf, caricaPdfJs, riassuntoImmagini, salvaTutteLeImmagini } from "@/lib/pdfBrowser";
+import { apriPdf, caricaPdfJs } from "@/lib/pdfBrowser";
+import { indicizzaPdf } from "@/lib/indicizza";
 
 type Stato = { nome: string; msg: string; ok?: boolean };
 export default function CaricaManuali() {
@@ -31,81 +32,21 @@ export default function CaricaManuali() {
       try {
         aggiorna(i, { msg: "Apro il PDF…" });
         const pdf = await apriPdf(pdfjs, f);
-        const totale = pdf.numPages;
-
-        let id: string | null = null;
-        let lotto: { pagina: number; testo: string }[] = [];
-        let caratteri = 0;
-        const salva = async () => {
-          if (!lotto.length) return;
-          const r = await fetch("/api/admin/manuali", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ azione: "pagine", documento_id: id, pagine: lotto }),
-          });
-          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || "errore nel salvataggio");
-          lotto = [];
-        };
-
-        for (let n = 1; n <= totale; n++) {
-          if (n % 5 === 1) aggiorna(i, { msg: `Leggo pagina ${n} di ${totale}…` });
-          const pagina = await pdf.getPage(n);
-          const contenuto = await pagina.getTextContent();
-          const testo = contenuto.items
-            .map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : " ") : ""))
-            .join("")
-            .replace(/[ \t]+/g, " ")
-            .trim();
-          pagina.cleanup();
-          caratteri += testo.length;
-          lotto.push({ pagina: n, testo });
-
-          // dopo le prime pagine controlla che il PDF abbia testo, poi crea il documento
-          if (!id && (n === Math.min(60, totale))) {
-            if (caratteri < n * 30) {
-              throw new Error("⚠️ Sembra un PDF scansionato (solo immagini): non contiene testo da leggere. Serve una versione con testo.");
-            }
-            const crea = await fetch("/api/admin/manuali", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                azione: "crea",
-                titolo: f.name.replace(/\.pdf$/i, "").replace(/[_]+/g, " "),
-                tipo,
-                categoria,
-                marca,
-                modelli,
-                link_drive: files.length === 1 ? link : "",
-                pagine: totale,
-              }),
-            });
-            const j = await crea.json();
-            if (!j.id) throw new Error(j.errore || "errore");
-            id = j.id;
-          }
-          if (id && lotto.length >= 25) {
-            aggiorna(i, { msg: `Salvo fino a pagina ${n} di ${totale}…` });
-            await salva();
-          }
-        }
-        await salva();
-        let notaImmagini = "";
-        if (conImmagini && id) {
-          const r = await salvaTutteLeImmagini(pdf, id, (msg) => aggiorna(i, { msg }));
-          notaImmagini = ` ${riassuntoImmagini(r)}.`;
-        }
+        const msg = await indicizzaPdf(
+          pdf,
+          {
+            titolo: f.name.replace(/\.pdf$/i, "").replace(/[_]+/g, " "),
+            tipo,
+            categoria,
+            marca,
+            modelli,
+            link_drive: files.length === 1 ? link : "",
+          },
+          conImmagini,
+          (m) => aggiorna(i, { msg: m }),
+        );
         await pdf.cleanup();
-        aggiorna(i, { msg: `✅ Fatto (${totale} pagine). Preparo la proposta di nome e categoria…`, ok: true });
-        const p = await fetch("/api/admin/manuali", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ azione: "proponi", documento_id: id }),
-        }).catch(() => null);
-        aggiorna(i, {
-          msg: p?.ok
-            ? `✅ Fatto (${totale} pagine).${notaImmagini} Controlla la proposta qui sotto e conferma.`
-            : `✅ Fatto (${totale} pagine).${notaImmagini} Proposta automatica non riuscita: puoi riprovarla qui sotto.`,
-        });
+        aggiorna(i, { msg, ok: true });
       } catch (err) {
         const m = err instanceof Error ? err.message : "Errore";
         aggiorna(i, { msg: m.startsWith("⚠️") ? m : `❌ ${m}`, ok: false });

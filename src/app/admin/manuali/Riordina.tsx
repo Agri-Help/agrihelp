@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIE, TIPI, idElencoModelli, iconaCategoria, nomeCategoria, nomeTipo, type Proposta } from "@/lib/categorie";
 import { eliminaDocumento } from "../azioni";
-import { apriPdf, caricaPdfJs, riassuntoImmagini, salvaTutteLeImmagini } from "@/lib/pdfBrowser";
+import { apriPdf, apriPdfDaDrive, caricaPdfJs, riassuntoImmagini, salvaTutteLeImmagini } from "@/lib/pdfBrowser";
+import { idDaLinkDrive } from "@/lib/linkDrive";
 
 export type Doc = {
   id: string;
@@ -17,6 +18,7 @@ export type Doc = {
   proposta: Proposta | null;
   confermato: boolean;
   immagini?: boolean;
+  drive_file_id?: string | null;
 };
 
 /** Aggiunge le immagini delle pagine a un manuale già caricato, rileggendo lo stesso PDF. */
@@ -25,14 +27,13 @@ function AggiungiImmagini({ d }: { d: Doc }) {
   const [stato, setStato] = useState("");
   const [lavoro, setLavoro] = useState(false);
 
-  async function scelto(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (!f) return;
+  const idDrive = d.drive_file_id || idDaLinkDrive(d.link_drive);
+
+  async function lavora(apri: () => Promise<Awaited<ReturnType<typeof apriPdf>>>) {
     setLavoro(true);
     try {
       setStato("Apro il PDF…");
-      const pdf = await apriPdf(await caricaPdfJs(), f);
+      const pdf = await apri();
       if (pdf.numPages !== d.pagine && !confirm(`Questo PDF ha ${pdf.numPages} pagine, quello caricato ne ha ${d.pagine}. È davvero lo stesso manuale?`)) {
         setStato("");
         setLavoro(false);
@@ -48,11 +49,28 @@ function AggiungiImmagini({ d }: { d: Doc }) {
     setLavoro(false);
   }
 
+  async function scelto(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    await lavora(async () => apriPdf(await caricaPdfJs(), f));
+  }
+
+  async function daDrive() {
+    if (!idDrive) return;
+    await lavora(async () => apriPdfDaDrive(await caricaPdfJs(), idDrive));
+  }
+
   if (d.immagini) return <span className="text-sm text-slate-600">🖼️ con immagini</span>;
   return (
     <span className="text-sm">
+      {idDrive && (
+        <button type="button" className={`mr-2 underline ${lavoro ? "text-slate-500" : "text-slate-700"}`} disabled={lavoro} onClick={daDrive}>
+          🖼️ Aggiungi immagini da Drive
+        </button>
+      )}
       <label className={`underline ${lavoro ? "text-slate-500" : "cursor-pointer text-slate-700"}`}>
-        🖼️ Aggiungi immagini
+        {idDrive ? "o da file" : "🖼️ Aggiungi immagini"}
         <input type="file" accept="application/pdf" className="hidden" disabled={lavoro} onChange={scelto} />
       </label>
       {stato && <span className="ml-2 text-slate-600">{stato}</span>}
