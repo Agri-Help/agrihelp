@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { clienteAnthropic, spiegaErroreAnthropic, chiaveAnthropic } from "@/lib/assistente";
+import { diagnosiChiaveDrive } from "@/lib/drive";
 import { supabaseUrl, supabaseServiceKey, supabaseAnonKey, diagnosiChiavi } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,7 @@ export default async function Stato() {
     }
   }
   const chiavi = diagnosiChiavi();
+  const driveChiave = diagnosiChiaveDrive();
   const pubblicaOk = !!supabaseAnonKey();
   const segretaOk = !!service;
   const tuttoOk = pubblicaOk && segretaOk && righe.every((r) => r.presente || !r.obbligatoria) && database === "ok" && anthropic === "ok";
@@ -95,6 +97,9 @@ export default async function Stato() {
         </li>
         <li className="text-sm">
           {anthropic === "ok" ? "✅" : "❌"} Collegamento ad Anthropic (Claude): {anthropic}
+        </li>
+        <li className="text-sm">
+          {driveChiave === "ok" ? "✅" : driveChiave === "manca" ? "⚪️" : "❌"} Chiave Google Drive: {driveChiave}
         </li>
       </ul>
       <p className="mt-4 text-sm text-slate-700">
