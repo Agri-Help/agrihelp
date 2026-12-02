@@ -20,15 +20,18 @@ export default async function Stato() {
   const righe = VARIABILI.map((v) => ({ ...v, presente: !!process.env[v.nome]?.trim() }));
 
   let database = "non controllato";
+  let millisecondi: number | null = null;
   const url = supabaseUrl();
   const service = supabaseServiceKey();
   // L'indirizzo di Supabase non è segreto (finisce comunque nell'app): lo mostriamo per controllo
   const urlOk = /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url);
   if (url && service) {
     try {
+      const inizio = Date.now();
       const { error } = await createClient(url, service, { auth: { persistSession: false } })
         .from("profili")
         .select("id", { head: true, count: "exact" });
+      millisecondi = Date.now() - inizio;
       database = error ? `errore: ${error.message}` : "ok";
     } catch (e) {
       database = `errore: ${e instanceof Error ? e.message : "sconosciuto"}`;
@@ -83,6 +86,11 @@ export default async function Stato() {
         </li>
         <li className="mt-2 border-t border-bordo pt-2 text-sm">
           {database === "ok" ? "✅" : "❌"} Collegamento al database: {database}
+        </li>
+        <li className="text-sm">
+          ⏱️ Server in {process.env.VERCEL_REGION || "locale"}
+          {millisecondi != null ? ` · risposta del database in ${millisecondi} ms` : ""}
+          {millisecondi != null && millisecondi > 300 ? " (lento: server e database lontani?)" : ""}
         </li>
         <li className="text-sm">
           {anthropic === "ok" ? "✅" : "❌"} Collegamento ad Anthropic (Claude): {anthropic}

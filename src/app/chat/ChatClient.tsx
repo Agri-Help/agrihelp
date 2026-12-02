@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { TestoAI } from "@/components/TestoAI";
 import { fotogrammiDaVideo, riduciFoto } from "@/lib/immagini";
@@ -443,7 +444,7 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
               ))}
             </div>
             {profilo.ruolo === "admin" && (
-              <a href="/admin" className="bottone-secondario mb-2">⚙️ Pannello tecnico</a>
+              <Link href="/admin" className="bottone-secondario mb-2">⚙️ Pannello tecnico</Link>
             )}
             <form action="/esci" method="post">
               <button className="w-full py-2 text-sm text-slate-600">Esci</button>
