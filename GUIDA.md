@@ -81,17 +81,46 @@ Sul telefono: apri l'indirizzo nel browser → menu → **Aggiungi a schermata H
 3. Apri `https://api.telegram.org/botIL_TOKEN/getUpdates` e cerca `"chat":{"id":NUMERO` → quel numero è il **chat id**.
 4. In Vercel aggiungi `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`, poi **Redeploy**.
 
-## 6. Facoltativo: importare tutto l'archivio di Google Drive
+## 6. Manuali da Google Drive (dall'app, senza scaricarli)
 
-Per caricare molti manuali in una volta senza sceglierli a mano:
+Si fa una volta sola. Dopo, in **Admin → Manuali → Manuali da Google Drive** vedi tutti i PDF della cartella, scegli quali importare (con o senza immagini delle pagine) e l'app li legge direttamente da Drive.
 
-1. In <https://console.cloud.google.com> crea un progetto, attiva **Google Drive API**, crea un **Service account** e scarica la sua chiave JSON.
-2. Su Drive condividi la cartella dei manuali (sola lettura) con l'email del service account.
-3. Sul computer, nella cartella del progetto, crea il file `.env.local` (copia `.env.example`) e compila Supabase, `GOOGLE_SERVICE_ACCOUNT_FILE` (percorso del JSON) e `DRIVE_FOLDER_ID` (la parte finale del link della cartella).
-4. Esegui: `npm install` e poi `node --env-file=.env.local scripts/importa-drive.mjs`
+**A. Prepara la cartella su Drive**
 
-Le sottocartelle diventano marca e modello (es. `Manuali/Fendt/700 Vario/...`). Si può rilanciare quando aggiungi manuali: quelli già fatti vengono saltati.
-I PDF scansionati (solo immagini) vengono saltati perché non hanno testo; per quelli servirà un passaggio di riconoscimento del testo (OCR).
+1. Su Google Drive crea una cartella, per esempio **AgriDiag manuali**.
+2. Dentro crea una sottocartella per marca (`McCormick`, `Bobcat`, `Trimble`…). Se vuoi, dentro la marca una sottocartella per modello. La prima sottocartella diventa la **marca**, la seconda il **modello**.
+3. Metti i PDF nelle cartelle giuste (puoi spostarli, non serve copiarli).
+
+**B. Crea la «chiave» dell'app su Google Cloud** (gratis)
+
+1. Apri <https://console.cloud.google.com> con lo stesso account Google di Drive.
+2. In alto, accanto al logo, clicca il menu dei progetti → **Nuovo progetto** → nome `AgriDiag` → **Crea**. Controlla che in alto ci sia scritto AgriDiag.
+3. Nella barra di ricerca in alto scrivi **Google Drive API** → aprila → **Abilita**.
+4. Nella barra di ricerca scrivi **Account di servizio** (Service accounts) → **+ Crea account di servizio** → nome `agridiag-manuali` → **Crea e continua** → **Fine** (i ruoli non servono).
+5. Clicca sull'account appena creato → scheda **Chiavi** → **Aggiungi chiave → Crea nuova chiave → JSON → Crea**. Il browser scarica un file `.json`: è la chiave, non mandarla a nessuno.
+   - Se Google dice che la creazione di chiavi è disattivata ("disableServiceAccountKeyCreation"), l'account è aziendale: serve che l'amministratore la permetta, oppure usa un account Gmail personale.
+
+**C. Incolla la chiave su Vercel**
+
+1. Apri il file `.json` scaricato con Blocco note (Windows) o TextEdit (Mac), seleziona tutto e copia.
+2. Vercel → progetto → **Settings → Environment Variables** → nome `GOOGLE_SERVICE_ACCOUNT_JSON`, valore: incolla tutto → **Save**.
+3. **Deployments → ⋯ → Redeploy**. In `/stato` la voce `GOOGLE_SERVICE_ACCOUNT_JSON` diventa ✅.
+
+**D. Condividi la cartella con l'app**
+
+1. Nell'app vai su **Admin → Manuali → Apri la cartella di Google Drive**: ti mostra un indirizzo tipo `agridiag-manuali@agridiag-….iam.gserviceaccount.com` con il tasto **Copia**.
+2. Su Drive: tasto destro sulla cartella **AgriDiag manuali → Condividi** → incolla l'indirizzo → ruolo **Visualizzatore** → togli la spunta "Invia notifica" → **Condividi**.
+3. Torna nell'app e premi **Aggiorna elenco**: compaiono i PDF divisi per marca.
+
+**Come si usa**
+
+- Spunta i manuali (o una marca intera), scegli **Testo e immagini** o **Solo testo**, premi **Importa**. Lascia aperta la pagina finché finisce: il lavoro lo fa il tuo browser.
+- I manuali importati vanno in **Da riordinare** con la proposta di nome e categoria: controlla e conferma come al solito.
+- Per un manuale già caricato senza immagini che sta su Drive c'è il pulsante **🖼️ Aggiungi immagini da Drive**.
+- Spazio: le immagini occupano circa 0,15 MB a pagina. Il piano gratuito di Supabase (1 GB) basta per circa 30-40 manuali con immagini; il solo testo occupa pochissimo.
+- I PDF scansionati (solo immagini, senza testo) vengono rifiutati: per quelli servirà il riconoscimento del testo (OCR).
+
+In alternativa c'è ancora lo script da computer `scripts/importa-drive.mjs` (solo testo): vedi le istruzioni in cima al file.
 
 ---
 

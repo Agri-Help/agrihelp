@@ -13,6 +13,7 @@ const VARIABILI = [
   { nome: "NOME_TECNICO", obbligatoria: false },
   { nome: "NEXT_PUBLIC_TELEFONO_TECNICO", obbligatoria: false },
   { nome: "NEXT_PUBLIC_SITE_URL", obbligatoria: false },
+  { nome: "GOOGLE_SERVICE_ACCOUNT_JSON", obbligatoria: false },
 ];
 
 /** Pagina di controllo: dice quali impostazioni mancano (senza mostrarne il valore). */

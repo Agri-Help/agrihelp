@@ -2,6 +2,7 @@ import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { CATEGORIE } from "@/lib/categorie";
 import CaricaManuali from "./CaricaManuali";
+import ImportaDrive from "./ImportaDrive";
 import { DaRiordinare, SchedaDocumento, type Doc } from "./Riordina";
 
 export default async function Manuali({ searchParams }: { searchParams: Promise<{ categoria?: string; marca?: string | string[]; cerca?: string | string[] }> }) {
@@ -56,6 +57,15 @@ export default async function Manuali({ searchParams }: { searchParams: Promise<
           Nome, categoria, marca e modello li propone l&apos;assistente leggendo la copertina: tu controlli e confermi.
         </p>
         <CaricaManuali />
+      </div>
+
+      <div className="scheda">
+        <h2 className="text-lg font-bold">Manuali da Google Drive</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Importa i PDF direttamente dalla cartella di Drive condivisa con l&apos;app, senza scaricarli. I manuali restano su Drive: ai clienti
+          arrivano solo brevi estratti e la pagina citata.
+        </p>
+        <ImportaDrive />
       </div>
 
       {manca0002 && (
