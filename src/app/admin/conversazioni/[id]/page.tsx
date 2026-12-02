@@ -11,15 +11,20 @@ export default async function Caso({ params, searchParams }: { params: Promise<{
   const { id } = await params;
   const { ok } = await searchParams;
   const sb = supabaseAdmin();
-  const { data: c } = await sb
-    .from("conversazioni")
-    .select("*, profili(id,nome,email,telefono,azienda,gettoni), macchine(marca,modello,anno,matricola,guida_satellitare)")
-    .eq("id", id)
-    .maybeSingle();
+  // Caso e messaggi letti insieme (non uno dopo l'altro)
+  const [{ data: c }, { data: msg }] = await Promise.all([
+    sb
+      .from("conversazioni")
+      .select("*, profili(id,nome,email,telefono,azienda,gettoni), macchine(marca,modello,anno,matricola,guida_satellitare)")
+      .eq("id", id)
+      .maybeSingle(),
+    sb.from("messaggi").select("*").eq("conversazione_id", id).order("creato_il"),
+  ]);
   if (!c) notFound();
-  if (!c.letta_dal_tecnico) await sb.from("conversazioni").update({ letta_dal_tecnico: true }).eq("id", id);
-  const { data: msg } = await sb.from("messaggi").select("*").eq("conversazione_id", id).order("creato_il");
-  const messaggi = await conUrlFoto((msg || []) as Messaggio[]);
+  const [messaggi] = await Promise.all([
+    conUrlFoto((msg || []) as Messaggio[]),
+    c.letta_dal_tecnico ? null : sb.from("conversazioni").update({ letta_dal_tecnico: true }).eq("id", id),
+  ]);
   const p = c.profili as { id: string; nome: string; email: string; telefono: string | null; azienda: string | null; gettoni: number };
   const m = c.macchine as { marca: string; modello: string; anno: number | null; matricola: string | null; guida_satellitare: string | null } | null;
   const tel = p.telefono?.replace(/[^\d+]/g, "");

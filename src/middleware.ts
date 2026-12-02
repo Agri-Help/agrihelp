@@ -22,7 +22,9 @@ export async function middleware(request: NextRequest) {
         },
       },
     });
-    await sb.auth.getUser();
+    // getClaims controlla l'accesso sul posto quando può (chiavi di firma di Supabase),
+    // senza chiedere ogni volta al server di Supabase: il cambio di pagina parte prima.
+    await sb.auth.getClaims();
   } catch (e) {
     console.error("Middleware: errore Supabase", e);
   }

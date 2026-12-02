@@ -6,15 +6,17 @@ export default async function Clienti({ searchParams }: { searchParams: Promise<
   const { errore, q } = await searchParams;
   let query = supabaseAdmin().from("profili").select("*, macchine(id)").neq("ruolo", "admin").order("nome");
   if (q) query = query.or(`nome.ilike.%${q.replace(/[%,()]/g, "")}%,email.ilike.%${q.replace(/[%,()]/g, "")}%,azienda.ilike.%${q.replace(/[%,()]/g, "")}%`);
-  const { data } = await query;
-  const clienti = data || [];
-
-  // Account che possono fare l'accesso ma non hanno la scheda cliente (vedono "indirizzo non abilitato")
+  // Account che possono fare l'accesso ma non hanno la scheda cliente (vedono "indirizzo non abilitato").
+  // Le tre letture partono insieme invece che una dopo l'altra.
   const sb = supabaseAdmin();
-  const { data: tutteSchede } = await sb.from("profili").select("id,email");
+  const [{ data }, { data: tutteSchede }, { data: lista }] = await Promise.all([
+    query,
+    sb.from("profili").select("id,email"),
+    sb.auth.admin.listUsers({ page: 1, perPage: 200 }),
+  ]);
+  const clienti = data || [];
   const conScheda = new Set((tutteSchede || []).map((p) => p.id));
   const emailSchede = new Map((tutteSchede || []).map((p) => [String(p.email).toLowerCase(), p.id]));
-  const { data: lista } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 });
   const senzaScheda = (lista?.users || []).filter((u) => !conScheda.has(u.id) && u.email);
 
   return (

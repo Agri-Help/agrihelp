@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { supabaseAdmin, supabaseSessione } from "./supabase/server";
 import type { Profilo } from "./tipi";
@@ -6,7 +7,8 @@ import type { Profilo } from "./tipi";
  * Restituisce l'utente collegato e il suo profilo.
  * Se l'email è quella dell'amministratore (ADMIN_EMAIL) e il profilo non esiste, lo crea.
  */
-export async function utenteCorrente(): Promise<{ id: string; email: string; profilo: Profilo | null } | null> {
+// cache(): nella stessa richiesta (layout + pagina) Supabase viene interrogato una volta sola
+export const utenteCorrente = cache(async function utenteCorrente(): Promise<{ id: string; email: string; profilo: Profilo | null } | null> {
   const sb = await supabaseSessione();
   const { data } = await sb.auth.getUser();
   const user = data.user;
@@ -30,7 +32,7 @@ export async function utenteCorrente(): Promise<{ id: string; email: string; pro
     return { id: user.id, email: user.email, profilo: nuovo as Profilo };
   }
   return { id: user.id, email: user.email, profilo: null };
-}
+});
 
 /** Per le pagine: utente invitato e attivo, altrimenti alla pagina di accesso. */
 export async function richiediUtente() {
