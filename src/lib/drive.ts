@@ -8,25 +8,58 @@ type Chiave = { client_email: string; private_key: string };
 const CARTELLA = "application/vnd.google-apps.folder";
 const PDF = "application/pdf";
 
-/** Legge la chiave JSON, tollerante a come è stata incollata (virgolette, base64, a capo scritti come \n). */
-export function chiaveDrive(): Chiave | null {
+/** Pulisce il testo incollato su Vercel (nome ripetuto, virgolette, base64). */
+function testoChiave(): string {
   let s = (process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? "").trim();
+  s = s.replace(/^GOOGLE_SERVICE_ACCOUNT_JSON\s*=\s*/, "").replace(/^['"`]+|['"`]+$/g, "").trim();
+  if (s && !s.includes("{") && /^[A-Za-z0-9+/=\s_-]+$/.test(s)) {
+    const d = Buffer.from(s, "base64").toString("utf8").trim();
+    if (d.includes("{")) s = d;
+  }
+  return s;
+}
+
+/**
+ * Legge la chiave JSON, tollerante a come è stata incollata: testo in più prima o dopo,
+ * virgolette, base64, a capo veri o scritti come \n dentro la chiave privata.
+ */
+export function chiaveDrive(): Chiave | null {
+  const s = testoChiave();
   if (!s) return null;
-  s = s.replace(/^GOOGLE_SERVICE_ACCOUNT_JSON\s*=\s*/, "").replace(/^'+|'+$/g, "").trim();
-  if (!s.startsWith("{")) {
-    try {
-      s = Buffer.from(s, "base64").toString("utf8").trim();
-    } catch {
-      return null;
-    }
-  }
+  const inizio = s.indexOf("{");
+  const fine = s.lastIndexOf("}");
+  const json = inizio >= 0 && fine > inizio ? s.slice(inizio, fine + 1) : s;
   try {
-    const j = JSON.parse(s);
-    if (!j.client_email || !j.private_key) return null;
-    return { client_email: String(j.client_email), private_key: String(j.private_key).replace(/\\n/g, "\n") };
+    const j = JSON.parse(json);
+    if (j.client_email && j.private_key) {
+      return { client_email: String(j.client_email), private_key: String(j.private_key).replace(/\\n/g, "\n") };
+    }
   } catch {
-    return null;
+    // proseguo con la lettura "a pezzi" qui sotto
   }
+  // ultima prova: cerco i due pezzi che servono anche se il JSON è rovinato (es. a capo veri)
+  const email = s.match(/"client_email"\s*:\s*"([^"]+)"/)?.[1];
+  const chiave = s.match(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/)?.[0];
+  if (!email || !chiave) return null;
+  const corpo = chiave
+    .replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "")
+    .replace(/\\n|\s/g, "");
+  const righe = corpo.match(/.{1,64}/g) || [];
+  return { client_email: email, private_key: `-----BEGIN PRIVATE KEY-----\n${righe.join("\n")}\n-----END PRIVATE KEY-----\n` };
+}
+
+/** Perché la chiave non si legge (per la pagina /stato), senza mostrarne il contenuto. */
+export function diagnosiChiaveDrive(): string {
+  const s = testoChiave();
+  if (!s) return "manca";
+  if (chiaveDrive()) return "ok";
+  const pezzi = [
+    `${s.length} caratteri`,
+    s.includes("{") ? "contiene {" : "senza { (forse è stato incollato il nome del file invece del contenuto)",
+    s.includes("client_email") ? "con client_email" : "senza client_email",
+    s.includes("PRIVATE KEY") ? "con private_key" : "senza private_key",
+  ];
+  return `non leggibile: ${pezzi.join(", ")}`;
 }
 
 let gettone: { valore: string; scade: number } | null = null;
