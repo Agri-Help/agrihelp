@@ -251,7 +251,7 @@ async function cercaCodice(varianti: string[]) {
   return { testo, fonti };
 }
 
-type Documento = {
+export type Documento = {
   id: string;
   titolo: string;
   tipo: string;
@@ -263,7 +263,7 @@ type Documento = {
   immagini?: boolean;
 };
 
-async function elencoDocumenti(): Promise<Documento[]> {
+export async function elencoDocumenti(): Promise<Documento[]> {
   // "*" così funziona anche se il database non ha ancora la colonna categoria
   const { data } = await supabaseAdmin().from("documenti").select("*").order("titolo").limit(500);
   return (data || []) as Documento[];
@@ -309,7 +309,7 @@ async function mostraPagine(docs: Documento[], input: Record<string, unknown>) {
 }
 
 /** Trova il documento giusto dal titolo (anche parziale, senza badare a maiuscole e simboli). */
-function trovaDocumento(docs: Documento[], nome: string): Documento | null {
+export function trovaDocumento(docs: Documento[], nome: string): Documento | null {
   const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const n = norm(nome);
   if (!n) return null;

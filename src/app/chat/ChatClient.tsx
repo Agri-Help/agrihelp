@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { TestoAI } from "@/components/TestoAI";
+import { useVisorePagina } from "@/components/VisorePagina";
 import { fotogrammiDaVideo, riduciFoto } from "@/lib/immagini";
 import { nomeMacchina, type Conversazione, type Macchina, type Messaggio, type Profilo } from "@/lib/tipi";
 
@@ -457,6 +458,7 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
 }
 
 function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: () => void }) {
+  const { apri: apriPagina, visore } = useVisorePagina();
   if (m.ruolo === "sistema") {
     return <div className="mx-auto max-w-[90%] rounded-full bg-tenue px-4 py-1.5 text-center text-xs text-slate-600">{m.testo}</div>;
   }
@@ -481,7 +483,7 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
             ))}
           </div>
         )}
-        {m.testo && (mio ? <p className="whitespace-pre-wrap">{m.testo}</p> : <TestoAI testo={m.testo} />)}
+        {m.testo && (mio ? <p className="whitespace-pre-wrap">{m.testo}</p> : <TestoAI testo={m.testo} onCitazione={m.ruolo === "assistente" ? apriPagina : undefined} />)}
         {m.ruolo === "assistente" && m.fotoUrl && m.fotoUrl.length > 0 && (
           <div className="mt-3 flex flex-col gap-2">
             {m.fotoUrl.map((u, i) => {
@@ -502,10 +504,17 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
               f.fonte === "esperienza" ? (
                 <span key={i} className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800">🧑‍🔧 Esperienza del tecnico</span>
               ) : (
-                <span key={i} className="rounded-full bg-tenue px-2 py-0.5 text-[11px] text-slate-700">
+                <button
+                  key={i}
+                  type="button"
+                  disabled={!f.pagina}
+                  onClick={() => f.pagina && apriPagina({ titolo: f.titolo, pagina: f.pagina })}
+                  className="rounded-full bg-tenue px-2 py-0.5 text-left text-[11px] text-slate-700 enabled:underline enabled:decoration-dotted enabled:underline-offset-2"
+                  title={f.pagina ? "Apri la pagina del manuale" : undefined}
+                >
                   📖 {f.titolo}
                   {f.pagina ? `, pag. ${f.pagina}` : ""}
-                </span>
+                </button>
               ),
             )}
             <button onClick={onLeggi} className="ml-auto rounded-full px-2 py-0.5 text-sm text-slate-600" aria-label="Leggi ad alta voce">
@@ -514,6 +523,7 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
           </div>
         )}
       </div>
+      {visore}
     </div>
   );
 }

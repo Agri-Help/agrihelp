@@ -75,3 +75,11 @@ select.campo-input option { background-color: #fff; color: var(--color-navy); }
 @keyframes ap-scritta { 0% { opacity: 0; letter-spacing: .7em; filter: blur(6px); } 60% { opacity: 1; } 100% { opacity: 1; letter-spacing: .18em; filter: blur(0); } }
 @keyframes ap-riga { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #apertura .scritta, #apertura .riga { animation: none; } }
+
+/* Citazioni dei manuali toccabili (aprono la pagina citata) */
+.testo-ai .citazione {
+  display: inline; padding: 0 .15em; border-radius: .3em;
+  color: var(--color-petrolio); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+  background: color-mix(in srgb, var(--color-petrolio) 8%, transparent); cursor: pointer;
+}
+.testo-ai .citazione:active { background: color-mix(in srgb, var(--color-petrolio) 20%, transparent); }
