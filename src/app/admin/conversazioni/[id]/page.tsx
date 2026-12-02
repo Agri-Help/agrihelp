@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { conUrlFoto } from "@/lib/foto";
-import { TestoAI } from "@/components/TestoAI";
+import { TestoAIConPagine } from "@/components/VisorePagina";
 import { numeroWhatsApp, type Messaggio } from "@/lib/tipi";
 import { cambiaStatoCaso, rispondiComeTecnico } from "../../azioni";
 import { FormEsperienza } from "./FormEsperienza";
@@ -71,7 +71,7 @@ export default async function Caso({ params, searchParams }: { params: Promise<{
                 ))}
               </div>
             ) : null}
-            {x.ruolo === "assistente" ? <TestoAI testo={x.testo} /> : <p className="whitespace-pre-wrap">{x.testo}</p>}
+            {x.ruolo === "assistente" ? <TestoAIConPagine testo={x.testo} /> : <p className="whitespace-pre-wrap">{x.testo}</p>}
             {x.fonti?.length ? <div className="mt-2 text-xs text-slate-600">Fonti: {x.fonti.map((f) => f.fonte === "esperienza" ? `Esperienza: ${f.titolo}` : `${f.titolo} p.${f.pagina}`).join(" · ")}</div> : null}
           </div>
         ))}
