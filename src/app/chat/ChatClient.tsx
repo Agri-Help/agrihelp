@@ -5,7 +5,10 @@ import { Logo } from "@/components/Logo";
 import { TestoAI } from "@/components/TestoAI";
 import { useVisorePagina } from "@/components/VisorePagina";
 import { fotogrammiDaVideo, riduciFoto } from "@/lib/immagini";
-import { nomeMacchina, type Conversazione, type Macchina, type Messaggio, type Profilo } from "@/lib/tipi";
+import type { Conversazione, Macchina, Messaggio, Profilo } from "@/lib/tipi";
+import SceltaMacchina, { etichettaMacchina, stessaMacchina, tipoDi, type MacchinaScelta } from "./SceltaMacchina";
+
+const CHIAVE_MACCHINA = "agridiag-macchina";
 
 // Foto per messaggio (un video diventa alcuni fotogrammi)
 const MAX_FOTO = 4;
@@ -29,16 +32,17 @@ type Riconoscimento = {
   onerror: ((e: { error: string }) => void) | null;
 };
 
-export default function ChatClient({ profilo, macchine, conversazioniIniziali, telefonoTecnico }: Props) {
+export default function ChatClient({ profilo, macchine: macchineIniziali, conversazioniIniziali, telefonoTecnico }: Props) {
+  const [macchine, setMacchine] = useState(macchineIniziali);
   const [conversazioni, setConversazioni] = useState(conversazioniIniziali);
   const [attiva, setAttiva] = useState<Conversazione | null>(null);
   const [messaggi, setMessaggi] = useState<Messaggio[]>([]);
-  const [macchinaId, setMacchinaId] = useState<string | null>(macchine.length === 1 ? macchine[0].id : null);
+  const [macchina, setMacchina] = useState<MacchinaScelta | null>(macchine.length === 1 ? { marca: macchine[0].marca, modello: macchine[0].modello } : null);
+  const [sceltaAperta, setSceltaAperta] = useState(false);
   const [testo, setTesto] = useState("");
   const [foto, setFoto] = useState<string[]>([]);
   const [invio, setInvio] = useState(false);
   const [errore, setErrore] = useState("");
-  const [gettoni, setGettoni] = useState(profilo.gettoni);
   const [menu, setMenu] = useState(false);
   const [ascolto, setAscolto] = useState(false);
   const [parla, setParla] = useState<string | null>(null);
@@ -50,8 +54,40 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
   const [sceltaFoto, setSceltaFoto] = useState(false);
   const [leggoVideo, setLeggoVideo] = useState(false);
 
-  const illimitati = profilo.ruolo === "admin";
-  const nome = profilo.nome?.split(" ")[0] || "";
+  const tecnicoCapo = profilo.ruolo === "admin";
+  const areaTesto = useRef<HTMLTextAreaElement>(null);
+
+  // Macchine già usate (le più recenti prima): servono come "Recenti" nella scelta
+  const recenti: MacchinaScelta[] = [];
+  for (const m of [...macchine].reverse()) {
+    const x = { marca: m.marca, modello: m.modello };
+    if (!recenti.some((r) => stessaMacchina(r, x))) recenti.push(x);
+  }
+
+  // Ricorda l'ultima macchina scelta su questo telefono
+  useEffect(() => {
+    try {
+      const salvata = localStorage.getItem(CHIAVE_MACCHINA);
+      if (salvata) setMacchina(JSON.parse(salvata));
+    } catch {}
+  }, []);
+
+  function scegliMacchina(m: MacchinaScelta | null) {
+    setMacchina(m);
+    setSceltaAperta(false);
+    try {
+      if (m) localStorage.setItem(CHIAVE_MACCHINA, JSON.stringify(m));
+      else localStorage.removeItem(CHIAVE_MACCHINA);
+    } catch {}
+  }
+
+  // Il campo di scrittura cresce con il testo, come in Claude
+  useEffect(() => {
+    const t = areaTesto.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = Math.min(t.scrollHeight, 200) + "px";
+  }, [testo]);
 
   useEffect(() => {
     fondo.current?.scrollIntoView({ behavior: "smooth" });
@@ -62,13 +98,15 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
     setErrore("");
     setAttiva(c);
     setMessaggi([]);
+    const m = macchine.find((x) => x.id === c.macchina_id);
+    setMacchina(m ? { marca: m.marca, modello: m.modello } : null);
     const r = await fetch(`/api/conversazioni/${c.id}`);
     if (r.ok) {
       const d = await r.json();
       setAttiva(d.conversazione);
       setMessaggi(d.messaggi);
     }
-  }, []);
+  }, [macchine]);
 
   // Quando il caso è dal tecnico, controlla ogni 20 secondi se ha risposto
   useEffect(() => {
@@ -85,6 +123,10 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
 
   function nuova() {
     setMenu(false);
+    try {
+      const salvata = localStorage.getItem(CHIAVE_MACCHINA);
+      setMacchina(salvata ? JSON.parse(salvata) : null);
+    } catch {}
     setAttiva(null);
     setMessaggi([]);
     setErrore("");
@@ -117,7 +159,7 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
       const r = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ conversazioneId: attiva?.id || null, macchinaId, testo: t, foto: fotoDaInviare }),
+        body: JSON.stringify({ conversazioneId: attiva?.id || null, macchina, testo: t, foto: fotoDaInviare }),
       });
       const d = await r.json();
       if (!r.ok) {
@@ -125,12 +167,11 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
         setTesto(t);
         setFoto(fotoDaInviare);
         setErrore(d.messaggio || d.errore || "Qualcosa non ha funzionato. Riprova.");
-        if (d.errore === "gettoni-finiti") setGettoni(0);
         return;
       }
       setAttiva(d.conversazione);
       setMessaggi(d.messaggi);
-      setGettoni(d.gettoni);
+      if (d.macchina && !macchine.some((x) => x.id === d.macchina.id)) setMacchine((l) => [...l, d.macchina]);
       setConversazioni((lista) => [d.conversazione, ...lista.filter((c) => c.id !== d.conversazione.id)]);
     } catch {
       setMessaggi((m) => m.filter((x) => x.id !== provvisorio.id));
@@ -144,7 +185,7 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
 
   async function chiamaTecnico() {
     if (!attiva) return;
-    if (!confirm("Vuoi che il tecnico ti ricontatti per questo problema?")) return;
+    if (!confirm("Vuoi passare questo caso al tecnico responsabile?")) return;
     const r = await fetch(`/api/conversazioni/${attiva.id}/tecnico`, { method: "POST" });
     if (r.ok) apri(attiva);
   }
@@ -228,33 +269,29 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
     speechSynthesis.speak(u);
   }
 
-  const macchinaAttiva = macchine.find((m) => m.id === (attiva?.macchina_id ?? macchinaId));
+  const pronto = !!(testo.trim() || foto.length) && !invio;
+  const tipo = tipoDi(macchina);
 
   return (
-    <div className="mx-auto flex h-dvh max-w-2xl flex-col">
-      {/* Intestazione */}
-      <header className="flex items-center gap-3 border-b border-bordo bg-carta px-4 py-3 pt-[max(.75rem,env(safe-area-inset-top))]">
-        <button onClick={() => setMenu(true)} className="rounded-lg p-1 text-navy" aria-label="Le mie richieste">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+    <div className="mx-auto flex h-dvh max-w-2xl flex-col bg-fondo">
+      {/* Intestazione, come in Claude: menu, titolo, nuova chat */}
+      <header className="flex items-center gap-2 px-2 py-2 pt-[max(.5rem,env(safe-area-inset-top))]">
+        <button onClick={() => setMenu(true)} className="rounded-full p-2 text-navy active:bg-tenue" aria-label="Chat recenti">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h10M4 17h16" /></svg>
         </button>
-        <Logo size={32} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 text-center">
           <div className="truncate font-semibold leading-tight">{attiva ? attiva.titolo : "AgriDiag"}</div>
-          {macchinaAttiva && <div className="truncate text-xs text-slate-600">{nomeMacchina(macchinaAttiva)}</div>}
         </div>
-        <div
-          className={`rounded-full px-3 py-1 text-sm font-semibold ${gettoni <= 5 && !illimitati ? "bg-red-100 text-red-700" : "bg-tenue text-navy"}`}
-          title="Gettoni rimasti: ogni domanda usa un gettone"
-        >
-          🎟️ {illimitati ? "∞" : gettoni}
-        </div>
+        <button onClick={nuova} className="rounded-full p-2 text-navy active:bg-tenue" aria-label="Nuova chat">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+        </button>
       </header>
 
       {/* Stato del caso */}
       {attiva?.stato === "al_tecnico" && (
-        <div className="flex items-center gap-2 bg-amber-50 px-4 py-2 text-sm text-amber-900 border-b border-amber-200">
-          <span>🧑‍🔧 Il tecnico è stato avvisato e ti risponderà qui.</span>
-          {telefonoTecnico && (
+        <div className="mx-3 mb-1 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>🧑‍🔧 Caso passato al tecnico responsabile: la risposta arriverà qui.</span>
+          {telefonoTecnico && !tecnicoCapo && (
             <a href={`tel:${telefonoTecnico}`} className="ml-auto shrink-0 font-semibold underline">
               Chiama
             </a>
@@ -263,127 +300,77 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
       )}
 
       {/* Messaggi */}
-      <main className="flex-1 overflow-y-auto px-4 py-4">
+      <main className="flex-1 overflow-y-auto px-4 py-3">
         {!attiva && messaggi.length === 0 && (
-          <div className="flex flex-col gap-5 pt-4">
-            <div className="flex gap-3">
-              <div className="mt-1 shrink-0"><Logo size={36} /></div>
-              <div className="rounded-2xl rounded-tl-sm border border-bordo bg-carta shadow-sm px-4 py-3">
-                <p className="text-lg">Ciao{nome ? ` ${nome}` : ""}! 👋 Che succede?</p>
-                <p className="mt-1 text-slate-700">
-                  Raccontami il problema scrivendo o toccando il microfono 🎤, e se puoi manda una foto 📷 del display o del pezzo (anche dalla galleria o un breve video, per esempio dagli occhiali smart).
-                </p>
-              </div>
-            </div>
-            {macchine.length > 0 && (
-              <div>
-                <p className="mb-2 text-sm text-slate-600">Su quale macchina?</p>
-                <div className="flex flex-wrap gap-2">
-                  {macchine.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => setMacchinaId(macchinaId === m.id ? null : m.id)}
-                      className={`rounded-full border px-4 py-2 text-sm ${macchinaId === m.id ? "border-petrolio bg-petrolio text-white font-semibold" : "border-slate-300 bg-carta text-navy"}`}
-                    >
-                      🚜 {nomeMacchina(m)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+          <div className="flex h-full flex-col items-center justify-center gap-4 pb-10 text-center">
+            <Logo size={64} />
+            <button
+              onClick={() => setSceltaAperta(true)}
+              className="flex max-w-full items-center gap-2 rounded-full border border-bordo bg-carta px-4 py-2 shadow-sm active:bg-tenue"
+            >
+              <span>🚜</span>
+              <span className="min-w-0 truncate font-medium">{macchina ? etichettaMacchina(macchina) : "Scegli la macchina"}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-slate-500"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <p className="-mt-2 text-sm text-slate-500">{tipo || (macchina ? "Macchina su cui lavori" : "Tocca per scegliere su cosa lavori")}</p>
           </div>
         )}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {messaggi.map((m) => (
             <Bolla key={m.id} m={m} parla={parla === m.id} onLeggi={() => leggiAdAltaVoce(m)} />
           ))}
           {invio && (
-            <div className="flex gap-3">
-              <div className="mt-1 shrink-0"><Logo size={28} /></div>
-              <div className="rounded-2xl rounded-tl-sm border border-bordo bg-carta shadow-sm px-4 py-3 text-slate-700">
-                <span className="inline-flex gap-1">
-                  <span className="animate-bounce">●</span>
-                  <span className="animate-bounce [animation-delay:.15s]">●</span>
-                  <span className="animate-bounce [animation-delay:.3s]">●</span>
-                </span>{" "}
-                Sto controllando i manuali…
-              </div>
+            <div className="flex items-center gap-2 text-slate-600">
+              <Logo size={24} />
+              <span className="inline-flex gap-1 text-xs">
+                <span className="animate-bounce">●</span>
+                <span className="animate-bounce [animation-delay:.15s]">●</span>
+                <span className="animate-bounce [animation-delay:.3s]">●</span>
+              </span>
+              <span className="text-sm">Sto controllando i manuali…</span>
             </div>
           )}
           <div ref={fondo} />
         </div>
 
-        {attiva && attiva.stato === "aperta" && messaggi.length > 1 && !invio && (
+        {!tecnicoCapo && attiva && attiva.stato === "aperta" && messaggi.length > 1 && !invio && (
           <div className="mt-5 flex justify-center">
             <button onClick={chiamaTecnico} className="bottone-secondario text-sm">
-              🧑‍🔧 Non risolvo: passa al tecnico
+              🧑‍🔧 Passa il caso al tecnico responsabile
             </button>
           </div>
         )}
       </main>
 
-      {/* Composizione */}
-      <footer className="border-t border-bordo bg-carta px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-2">
-        {errore && <p className="mb-2 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{errore}</p>}
-        {!illimitati && gettoni === 0 && (
-          <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 border border-amber-200">
-            Hai finito i gettoni. Contatta il tecnico per la ricarica{telefonoTecnico ? <> al <a className="underline" href={`tel:${telefonoTecnico}`}>{telefonoTecnico}</a></> : ""}.
-          </p>
-        )}
-        {foto.length > 0 && (
-          <div className="mb-2 flex gap-2">
-            {foto.map((f, i) => (
-              <div key={i} className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={f} alt="" className="h-16 w-16 rounded-lg object-cover" />
-                <button
-                  className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-black/80 text-xs"
-                  onClick={() => setFoto((p) => p.filter((_, j) => j !== i))}
-                  aria-label="Togli foto"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="flex items-end gap-2">
-          <input ref={fileInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
-          <input ref={galleriaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
-          <div className="relative shrink-0">
-            <button
-              onClick={() => setSceltaFoto((x) => !x)}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-tenue text-xl"
-              aria-label="Aggiungi foto o video"
-              disabled={foto.length >= MAX_FOTO || leggoVideo}
-            >
-              {leggoVideo ? "⏳" : "📷"}
-            </button>
-            {sceltaFoto && (
-              <>
-                <div className="fixed inset-0 z-10" onClick={() => setSceltaFoto(false)} />
-                <div className="absolute bottom-14 left-0 z-20 w-56 overflow-hidden rounded-xl bg-carta text-sm shadow-lg ring-1 ring-bordo">
+      {/* Barra di scrittura, come quella di Claude */}
+      <footer className="px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-1">
+        {errore && <p className="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{errore}</p>}
+        <input ref={fileInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
+        <input ref={galleriaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
+        <div className="rounded-[26px] border border-bordo bg-carta px-2 pb-2 pt-1 shadow-[0_2px_12px_rgba(20,41,74,.08)]">
+          {foto.length > 0 && (
+            <div className="flex gap-2 px-2 pb-1 pt-2">
+              {foto.map((f, i) => (
+                <div key={i} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={f} alt="" className="h-16 w-16 rounded-xl object-cover" />
                   <button
-                    className="block w-full px-4 py-3 text-left hover:bg-tenue"
-                    onClick={() => { setSceltaFoto(false); fileInput.current?.click(); }}
+                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-navy text-[10px] text-white"
+                    onClick={() => setFoto((p) => p.filter((_, j) => j !== i))}
+                    aria-label="Togli foto"
                   >
-                    📷 Scatta una foto
-                  </button>
-                  <button
-                    className="block w-full border-t border-bordo px-4 py-3 text-left hover:bg-tenue"
-                    onClick={() => { setSceltaFoto(false); galleriaInput.current?.click(); }}
-                  >
-                    🖼️ Dalla galleria (foto o video)
+                    ✕
                   </button>
                 </div>
-              </>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
           <textarea
-            className="campo-input max-h-40 min-h-12 flex-1 resize-none py-3"
+            ref={areaTesto}
+            className="block max-h-[200px] w-full resize-none bg-transparent px-2 py-2.5 text-base text-navy outline-none placeholder:text-slate-500"
             rows={1}
-            placeholder={ascolto ? "Ti ascolto… parla pure" : "Scrivi cosa succede…"}
+            placeholder={ascolto ? "Ti ascolto… parla pure" : "Scrivi ad AgriDiag"}
             value={testo}
             onChange={(e) => setTesto(e.target.value)}
             onKeyDown={(e) => {
@@ -393,58 +380,102 @@ export default function ChatClient({ profilo, macchine, conversazioniIniziali, t
               }
             }}
           />
-          {testo.trim() || foto.length ? (
+          <div className="flex items-center gap-1.5">
+            <div className="relative">
+              <button
+                onClick={() => setSceltaFoto((x) => !x)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-bordo text-navy active:bg-tenue disabled:opacity-40"
+                aria-label="Aggiungi foto o video"
+                disabled={foto.length >= MAX_FOTO || leggoVideo}
+              >
+                {leggoVideo ? (
+                  <span className="text-sm">⏳</span>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                )}
+              </button>
+              {sceltaFoto && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setSceltaFoto(false)} />
+                  <div className="absolute bottom-11 left-0 z-20 w-60 overflow-hidden rounded-2xl bg-carta text-sm shadow-lg ring-1 ring-bordo">
+                    <button className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-tenue" onClick={() => { setSceltaFoto(false); fileInput.current?.click(); }}>
+                      📷 Scatta una foto
+                    </button>
+                    <button className="flex w-full items-center gap-3 border-t border-bordo px-4 py-3 text-left active:bg-tenue" onClick={() => { setSceltaFoto(false); galleriaInput.current?.click(); }}>
+                      🖼️ Dalla galleria (foto o video)
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              onClick={() => setSceltaAperta(true)}
+              className="flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-bordo px-3 text-sm text-navy active:bg-tenue"
+              aria-label="Scegli la macchina"
+            >
+              <span>🚜</span>
+              <span className="min-w-0 truncate">{macchina ? macchina.modello : "Macchina"}</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-slate-500"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <div className="flex-1" />
+            <button
+              onClick={ascolto ? fermaDettatura : avviaDettatura}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ascolto ? "animate-pulse bg-rosso text-white" : "text-navy active:bg-tenue"}`}
+              aria-label={ascolto ? "Ferma la dettatura" : "Detta"}
+            >
+              {ascolto ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+              )}
+            </button>
             <button
               onClick={invia}
-              disabled={invio}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-petrolio text-white"
+              disabled={!pronto}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-petrolio text-white disabled:bg-tenue disabled:text-slate-400"
               aria-label="Invia"
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
             </button>
-          ) : null}
-          <button
-            onClick={ascolto ? fermaDettatura : avviaDettatura}
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xl ${ascolto ? "animate-pulse bg-red-500 text-white" : "bg-navy text-white"}`}
-            aria-label={ascolto ? "Ferma la dettatura" : "Parla"}
-          >
-            {ascolto ? "■" : "🎤"}
-          </button>
+          </div>
         </div>
       </footer>
 
-      {/* Menu laterale: storico */}
+      {sceltaAperta && <SceltaMacchina scelta={macchina} recenti={recenti} onScegli={scegliMacchina} onChiudi={() => setSceltaAperta(false)} />}
+
+      {/* Menu laterale: chat recenti */}
       {menu && (
         <div className="fixed inset-0 z-20 flex" onClick={() => setMenu(false)}>
-          <div className="absolute inset-0 bg-black/60" />
+          <div className="absolute inset-0 bg-black/40" />
           <nav className="relative flex h-full w-80 max-w-[85%] flex-col bg-carta p-4 pt-[max(1rem,env(safe-area-inset-top))]" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center gap-2">
               <Logo size={30} />
-              <div className="flex-1">
-                <div className="font-semibold">{profilo.nome || profilo.email}</div>
-                <div className="text-xs text-slate-600">🎟️ {illimitati ? "illimitati" : `${gettoni} gettoni`}</div>
-              </div>
+              <div className="min-w-0 flex-1 truncate font-semibold">{profilo.nome || profilo.email}</div>
             </div>
-            <button onClick={nuova} className="bottone mb-4">+ Nuova richiesta</button>
-            <div className="mb-2 text-xs uppercase tracking-wide text-slate-500">Le mie richieste</div>
+            <button onClick={nuova} className="bottone mb-4">+ Nuova chat</button>
+            <div className="mb-2 text-xs uppercase tracking-wide text-slate-500">Chat recenti</div>
             <div className="flex-1 overflow-y-auto">
-              {conversazioni.length === 0 && <p className="text-sm text-slate-600">Nessuna richiesta ancora.</p>}
-              {conversazioni.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => apri(c)}
-                  className={`mb-1 block w-full rounded-lg px-3 py-2 text-left ${attiva?.id === c.id ? "bg-tenue" : ""}`}
-                >
-                  <div className="truncate text-sm">{c.titolo}</div>
-                  <div className="text-xs text-slate-500">
-                    {new Date(c.aggiornato_il).toLocaleDateString("it-IT")}
-                    {c.stato === "al_tecnico" && " · 🧑‍🔧 dal tecnico"}
-                    {c.stato === "risolta" && " · ✅ risolta"}
-                  </div>
-                </button>
-              ))}
+              {conversazioni.length === 0 && <p className="text-sm text-slate-600">Nessuna chat ancora.</p>}
+              {conversazioni.map((c) => {
+                const m = macchine.find((x) => x.id === c.macchina_id);
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => apri(c)}
+                    className={`mb-1 block w-full rounded-lg px-3 py-2 text-left ${attiva?.id === c.id ? "bg-tenue" : ""}`}
+                  >
+                    <div className="truncate text-sm">{c.titolo}</div>
+                    <div className="truncate text-xs text-slate-500">
+                      {new Date(c.aggiornato_il).toLocaleDateString("it-IT")}
+                      {m && ` · ${m.marca} ${m.modello}`}
+                      {c.stato === "al_tecnico" && " · 🧑‍🔧 al tecnico"}
+                      {c.stato === "risolta" && " · ✅ risolta"}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            {profilo.ruolo === "admin" && (
+            {tecnicoCapo && (
               <Link href="/admin" className="bottone-secondario mb-2">⚙️ Pannello tecnico</Link>
             )}
             <form action="/esci" method="post">
@@ -465,14 +496,18 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
   const mio = m.ruolo === "cliente";
   const tecnico = m.ruolo === "tecnico";
   return (
-    <div className={`flex gap-2 ${mio ? "justify-end" : ""}`}>
-      {!mio && <div className="mt-1 shrink-0">{tecnico ? <span className="text-2xl">🧑‍🔧</span> : <Logo size={28} />}</div>}
+    <div className={`flex ${mio ? "justify-end" : ""}`}>
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-3 ${
-          mio ? "rounded-tr-sm bg-navy text-white" : tecnico ? "rounded-tl-sm border border-petrolio/40 bg-petrolio/5" : "rounded-tl-sm border border-bordo bg-carta shadow-sm"
-        }`}
+        className={
+          mio
+            ? "max-w-[85%] rounded-3xl rounded-br-md bg-tenue px-4 py-2.5"
+            : tecnico
+              ? "w-full rounded-2xl border border-petrolio/40 bg-petrolio/5 px-4 py-3"
+              : "w-full min-w-0 py-1"
+        }
       >
-        {tecnico && <div className="mb-1 text-xs font-semibold text-petrolio">Il tecnico</div>}
+        {m.ruolo === "assistente" && <div className="mb-1.5"><Logo size={22} /></div>}
+        {tecnico && <div className="mb-1 text-xs font-semibold text-petrolio">🧑‍🔧 Il tecnico</div>}
         {m.fotoUrl && m.fotoUrl.length > 0 && m.ruolo !== "assistente" && (
           <div className="mb-2 flex flex-wrap gap-2">
             {m.fotoUrl.map((u, i) => (
