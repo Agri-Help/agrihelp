@@ -19,7 +19,7 @@ function tipoDa(nome: string) {
 
 /** Tipi di macchina che si possono scrivere davanti al modello nel nome della cartella. */
 const TIPI_MACCHINA =
-  /^(trattore|telescopico|pala( gommata| compatta)?|escavatore|miniescavatore|seminatrice|barra di semina|erpice( rotante)?|aratro|coltivatore|botte|irroratrice|spandiconcime|rotopressa|pressa|fasciatore|fasciatrice|impagliatrice|voltafieno|andanatore( a tappeto)?|falciacondizionatrice|falciatrice|livella|benna( trinciatrice)?)\s+/i;
+  /^(trattore|telescopico|pala( gommata| compatta)?|escavatore|miniescavatore|seminatrice|barra di semina|erpice( rotante)?|aratro|coltivatore|botte|irroratrice|spandiconcime|rotopressa|pressa|fasciatore|fasciatrice|impagliatrice|voltafieno|andanatore( a tappeto)?|falciacondizionatrice|falciatrice|livella|benna( trinciatrice)?|semovente|motore|tosaerba|tramoggia( frontale)?|telematica|diagnosi)\s+/i;
 
 /** Modello dalla cartella: "Seminatrice Optima F" → "Optima F" (il tipo serve solo a chi guarda Drive). */
 function modelloDa(cartella: string | undefined) {
