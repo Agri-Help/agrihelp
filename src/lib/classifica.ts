@@ -52,7 +52,7 @@ export async function proponiClassificazione(documentoId: string): Promise<Propo
         role: "user",
         content:
           `Sei l'archivista di un tecnico di macchine agricole e guide satellitari. Classifica questo documento usando il titolo nella copertina e le prime pagine.\n` +
-          `Il nome del file può essere sbagliato o senza senso: fidati del testo. Il manuale di un sistema GPS, display, sterzo automatico o ISOBUS va in "guida" anche se è montato su un trattore. Seminatrici, irroratrici, presse, rotopresse, falciacondizionatrici, andanatori, erpici, livelle, benne e simili vanno in "attrezzature"; telescopici, pale gommate e pale compatte in "telescopici".\n` +
+          `Il nome del file può essere sbagliato o senza senso: fidati del testo. Il manuale di un sistema GPS, display, sterzo automatico o ISOBUS va in "guida" anche se è montato su un trattore. Seminatrici, irroratrici, presse, rotopresse, falciacondizionatrici, andanatori, erpici, livelle, benne e simili vanno in "attrezzature"; telescopici, pale gommate, pale compatte, miniescavatori ed escavatori in "telescopici" (movimento terra).\n` +
           `Modelli venduti dal tecnico (se il documento riguarda uno di questi, scrivi marca e modello esattamente così; se vale per più modelli separali con una virgola):\n` +
           Object.entries(MODELLI_NOTI).map(([m, l]) => `${m}: ${l.map((x) => `${x} (${tipoMacchina(m, x)})`).join(", ")}`).join("\n") +
           `\n\n` +

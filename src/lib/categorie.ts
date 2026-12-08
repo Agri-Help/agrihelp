@@ -3,7 +3,7 @@
 export const CATEGORIE = [
   { id: "trattori", nome: "Trattori", icona: "🚜" },
   { id: "attrezzature", nome: "Attrezzature", icona: "⚙️" },
-  { id: "telescopici", nome: "Telescopici e pale", icona: "🏗️" },
+  { id: "telescopici", nome: "Movimento terra", icona: "🏗️" },
   { id: "raccolta", nome: "Mietitrebbie e raccolta", icona: "🌾" },
   { id: "guida", nome: "Guida satellitare e GPS", icona: "🛰️" },
   { id: "altro", nome: "Altro", icona: "📁" },
