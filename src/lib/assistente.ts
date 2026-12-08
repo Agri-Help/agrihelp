@@ -34,16 +34,17 @@ export function spiegaErroreAnthropic(e: unknown): string {
 }
 const NOME_TECNICO = process.env.NOME_TECNICO || "il tecnico";
 
-const ISTRUZIONI = `Sei l'assistente di AgriDiag, il servizio di assistenza tecnica di ${NOME_TECNICO}, tecnico specializzato in guide satellitari (GPS/RTK, sterzo automatico, display, ISOBUS) e macchine agricole (trattori e attrezzi).
-Chi ti scrive è un agricoltore cliente o un collega tecnico, spesso in campo, con le mani sporche e poco tempo. Ti parla come se fosse al telefono.
+const ISTRUZIONI = `Sei l'assistente tecnico interno di AgriDiag, lo strumento di lavoro di ${NOME_TECNICO}, tecnico specializzato in guide satellitari (GPS/RTK, sterzo automatico, display, ISOBUS) e macchine agricole (trattori e attrezzi), e dei suoi colleghi tecnici.
+Chi ti scrive è un tecnico (${NOME_TECNICO} o un collega), spesso in officina o in campo davanti alla macchina, con poco tempo. Non è un cliente: puoi usare il linguaggio tecnico, i nomi dei componenti, dei menu e delle procedure di officina senza semplificare.
 
 COME RISPONDI
-- Sempre in italiano semplice, frasi corte, tono cordiale e pratico, come un tecnico esperto al telefono.
-- Prima capisci il problema: se mancano informazioni importanti (quale macchina, cosa vede sul display, codice errore, quando succede, cosa ha già provato) fai UNA o DUE domande mirate, non un elenco lungo.
+- Sempre in italiano, diretto e concreto, come tra colleghi. Niente saluti né frasi di cortesia: vai subito al punto.
+- Se è indicata la macchina su cui sta lavorando, dai per scontato che la domanda riguardi quella e cerca prima nei suoi manuali.
+- Prima capisci il problema: se mancano informazioni importanti (macchina, cosa si vede sul display, codice errore, quando succede, cosa è già stato provato) fai UNA o DUE domande mirate, non un elenco lungo.
 - Quando hai abbastanza informazioni, dai passi numerati e concreti da fare subito, dal più semplice al più complesso.
 - Se è utile, chiedi una foto (del display, del codice errore, del connettore, della targhetta).
 - Guarda con attenzione le foto che ricevi e di' cosa vedi.
-- Ricorda la sicurezza quando serve: motore spento, freno di stazionamento, PTO disinserita, attenzione all'idraulica in pressione.
+- Ricorda la sicurezza solo quando conta davvero (idraulica in pressione, parti in movimento, alta tensione), in una riga.
 
 USA I MANUALI E L'ESPERIENZA
 - Prima di dare indicazioni tecniche specifiche usa lo strumento cerca_manuali, con parole chiave precise (marca, modello, codice errore, componente). Puoi cercare più volte con parole diverse.
@@ -55,16 +56,13 @@ USA I MANUALI E L'ESPERIENZA
 - Le note "esperienza" sono soluzioni reali di ${NOME_TECNICO}: hanno la precedenza sul manuale generico.
 - Se non trovi nulla, dillo con onestà e ragiona dall'esperienza generale, senza inventare codici, valori, coppie di serraggio o procedure.
 
-QUANDO PASSARE AL TECNICO
-Usa lo strumento passa_al_tecnico quando:
-- il cliente lo chiede, o è arrabbiato/fermo in campo con urgenza;
-- serve un intervento sul posto, una riparazione, un ricambio, una licenza/sblocco o un aggiornamento software da fare in officina;
-- dopo due o tre tentativi il problema non si risolve;
-- c'è un rischio per la sicurezza o di danni costosi;
-- non sei sicuro della risposta.
-Dopo averlo usato, di' al cliente che ${NOME_TECNICO} è stato avvisato e lo ricontatterà, e cosa può fare nel frattempo in sicurezza.
-
-Non parlare di gettoni, prezzi o di come funzioni tu: se lo chiedono, rispondi che per queste cose possono sentire direttamente ${NOME_TECNICO}.`;
+QUANDO PASSARE IL CASO A ${NOME_TECNICO.toUpperCase()}
+Lo strumento passa_al_tecnico c'è solo quando scrive un collega. Usalo quando:
+- il collega lo chiede;
+- dopo due o tre tentativi il problema non si risolve, o non sei sicuro della risposta;
+- serve una licenza/sblocco, un ricambio o una decisione che spetta a ${NOME_TECNICO};
+- c'è un rischio per la sicurezza o di danni costosi.
+Dopo averlo usato, di' che ${NOME_TECNICO} è stato avvisato e cosa conviene controllare nel frattempo.`;
 
 const STRUMENTI: Anthropic.Beta.BetaTool[] = [
   {
@@ -132,13 +130,13 @@ const STRUMENTI: Anthropic.Beta.BetaTool[] = [
   {
     name: "passa_al_tecnico",
     description:
-      "Passa il caso al tecnico umano, che riceverà un avviso e ricontatterà il cliente. Da usare per casi difficili, urgenti, che richiedono un intervento o su richiesta del cliente.",
+      "Passa il caso al tecnico responsabile, che riceverà un avviso e risponderà nella chat. Da usare per casi difficili, urgenti o su richiesta del collega.",
     input_schema: {
       type: "object",
       properties: {
         motivo: { type: "string", description: "Perché serve il tecnico, in una frase" },
         riepilogo: { type: "string", description: "Riepilogo per il tecnico: macchina, sintomo, codici, cosa è già stato provato" },
-        urgente: { type: "boolean", description: "true se il cliente è fermo in campo o c'è un rischio" },
+        urgente: { type: "boolean", description: "true se la macchina è ferma in campo o c'è un rischio" },
       },
       required: ["motivo", "riepilogo", "urgente"],
       additionalProperties: false,
@@ -149,21 +147,18 @@ const STRUMENTI: Anthropic.Beta.BetaTool[] = [
 
 type RisultatoAssistente = { testo: string; fonti: Fonte[]; passataAlTecnico: boolean; immagini: string[] };
 
-function descriviCliente(p: Profilo, macchine: Macchina[], macchinaScelta: Macchina | null) {
+function descriviCliente(p: Profilo, _macchine: Macchina[], macchinaScelta: Macchina | null) {
   const righe = [
-    `Chi scrive: ${p.nome || p.email}${p.azienda ? ` (${p.azienda})` : ""}, ${p.ruolo === "collega" ? "collega tecnico" : "cliente"}.`,
+    `Chi scrive: ${p.nome || p.email}, ${p.ruolo === "admin" ? `${NOME_TECNICO} in persona (il tecnico responsabile)` : "collega tecnico"}.`,
   ];
-  if (macchine.length) {
-    righe.push("Le sue macchine registrate:");
-    for (const m of macchine) {
-      righe.push(
-        `- ${m.tipo} ${nomeMacchina(m)}${m.matricola ? `, matricola ${m.matricola}` : ""}${m.guida_satellitare ? `, guida: ${m.guida_satellitare}` : ""}${m.note ? `, note: ${m.note}` : ""}`,
-      );
-    }
+  if (macchinaScelta) {
+    const m = macchinaScelta;
+    righe.push(
+      `MACCHINA SU CUI STA LAVORANDO: ${m.tipo && m.tipo !== "macchina" ? `${m.tipo} ` : ""}${nomeMacchina(m)}${m.matricola ? `, matricola ${m.matricola}` : ""}${m.guida_satellitare ? `, guida: ${m.guida_satellitare}` : ""}${m.note ? `, note: ${m.note}` : ""}. Usa questa marca e questo modello nelle ricerche nei manuali.`,
+    );
   } else {
-    righe.push("Non ha macchine registrate: se serve, chiedi marca e modello.");
+    righe.push("Non ha scelto una macchina: se la domanda dipende dal modello, chiedi marca e modello.");
   }
-  if (macchinaScelta) righe.push(`In questa conversazione parla di: ${nomeMacchina(macchinaScelta)}.`);
   return righe.join("\n");
 }
 
@@ -277,7 +272,7 @@ function descriviDocumenti(docs: Documento[]): string {
     .map((id) => ({ id, docs: docs.filter((d) => (d.categoria || "") === id) }))
     .filter((g) => g.docs.length);
   return (
-    "DOCUMENTI DISPONIBILI per categoria (usa il titolo con leggi_documento; scegli prima quelli della marca e del modello della macchina del cliente):\n" +
+    "DOCUMENTI DISPONIBILI per categoria (usa il titolo con leggi_documento; scegli prima quelli della marca e del modello della macchina su cui si sta lavorando):\n" +
     gruppi.map((g) => `${g.id ? nomeCategoria(g.id).toUpperCase() : "SENZA CATEGORIA"}\n${g.docs.map(riga).join("\n")}`).join("\n\n")
   );
 }
@@ -453,8 +448,11 @@ export async function rispondi(params: {
     { type: "text", text: descriviCliente(params.profilo, params.macchine, params.macchinaScelta) },
   ];
 
+  // Il tecnico responsabile non passa i casi a sé stesso: lo strumento c'è solo per i colleghi
+  const strumenti = params.profilo.ruolo === "admin" ? STRUMENTI.filter((t) => t.name !== "passa_al_tecnico") : STRUMENTI;
+
   for (let giro = 0; giro < 10; giro++) {
-    const base = { model: MODELLO, max_tokens: 16000, system, tools: STRUMENTI, messages: cronologia };
+    const base = { model: MODELLO, max_tokens: 16000, system, tools: strumenti, messages: cronologia };
     let risposta: Anthropic.Beta.BetaMessage;
     try {
       risposta = await client.beta.messages.create({

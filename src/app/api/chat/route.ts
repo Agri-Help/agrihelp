@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { rispondi, titoloDa, spiegaErroreAnthropic } from "@/lib/assistente";
 import type { Macchina, Messaggio } from "@/lib/tipi";
 import { conUrlFoto } from "@/lib/foto";
+import { tipoMacchina } from "@/lib/categorie";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -11,6 +12,7 @@ export const maxDuration = 120;
 type Corpo = {
   conversazioneId?: string | null;
   macchinaId?: string | null;
+  macchina?: { marca?: string; modello?: string } | null; // macchina su cui si lavora (dall'elenco o scritta a mano)
   testo?: string;
   foto?: string[]; // immagini JPEG in base64 (già ridotte dal telefono)
 };
@@ -26,29 +28,43 @@ export async function POST(req: Request) {
   const fotoB64 = (corpo.foto || []).slice(0, 4);
   if (!testo && !fotoB64.length) return NextResponse.json({ errore: "Messaggio vuoto" }, { status: 400 });
 
-  // Gettoni: l'amministratore non li consuma
-  if (profilo.ruolo !== "admin") {
-    const { data: rimasti, error } = await sb.rpc("usa_gettone", { p_cliente: profilo.id, p_motivo: "Domanda all'assistente" });
-    if (error) return NextResponse.json({ errore: "Errore gettoni" }, { status: 500 });
-    if (rimasti === -1) {
-      return NextResponse.json(
-        { errore: "gettoni-finiti", messaggio: "Hai finito i gettoni. Contatta il tecnico per la ricarica." },
-        { status: 402 },
-      );
-    }
-  }
+  // App interna (tecnico e colleghi): le domande non consumano più gettoni. I saldi restano salvati.
 
-  // Macchine del cliente
+  // Macchine già usate da questa persona
   const { data: macchineRaw } = await sb.from("macchine").select("*").eq("cliente_id", profilo.id).order("creato_il");
   const macchine = (macchineRaw || []) as Macchina[];
 
+  // Macchina scelta nella chat: la ritrova tra quelle già usate o la aggiunge
+  const marca = (corpo.macchina?.marca || "").trim().slice(0, 80);
+  const modello = (corpo.macchina?.modello || "").trim().slice(0, 120);
+  let macchinaScelta: string | null | undefined = undefined; // undefined = non indicata dal telefono
+  if (corpo.macchina === null) macchinaScelta = null;
+  if (marca && modello) {
+    const esistente = macchine.find((m) => m.marca.toLowerCase() === marca.toLowerCase() && m.modello.toLowerCase() === modello.toLowerCase());
+    if (esistente) macchinaScelta = esistente.id;
+    else {
+      const { data: nuovaMacchina } = await sb
+        .from("macchine")
+        .insert({ cliente_id: profilo.id, marca, modello, tipo: (tipoMacchina(marca, modello) || "macchina").toLowerCase() })
+        .select("*")
+        .single();
+      if (nuovaMacchina) {
+        macchine.push(nuovaMacchina as Macchina);
+        macchinaScelta = nuovaMacchina.id as string;
+      }
+    }
+  }
+
   // Conversazione: esistente (del cliente) o nuova
   let conversazioneId = corpo.conversazioneId || null;
-  let macchinaId = corpo.macchinaId || null;
+  let macchinaId = macchinaScelta !== undefined ? macchinaScelta : corpo.macchinaId || null;
   if (conversazioneId) {
     const { data: conv } = await sb.from("conversazioni").select("*").eq("id", conversazioneId).maybeSingle();
     if (!conv || conv.cliente_id !== profilo.id) return NextResponse.json({ errore: "Conversazione non trovata" }, { status: 404 });
-    macchinaId = conv.macchina_id;
+    // Se a metà chat si cambia macchina, la conversazione la segue
+    if (macchinaScelta !== undefined && macchinaScelta !== conv.macchina_id) {
+      await sb.from("conversazioni").update({ macchina_id: macchinaScelta }).eq("id", conversazioneId);
+    } else macchinaId = conv.macchina_id;
   } else {
     if (macchinaId && !macchine.some((m) => m.id === macchinaId)) macchinaId = null;
     const { data: nuova, error } = await sb
@@ -90,14 +106,9 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     console.error("Errore assistente", e);
-    // restituisce il gettone se l'assistente non ha risposto
-    if (profilo.ruolo !== "admin") await sb.rpc("ricarica_gettoni", { p_cliente: profilo.id, p_quantita: 1, p_motivo: "Rimborso: errore dell'assistente" });
     return NextResponse.json(
       {
-        errore:
-          profilo.ruolo === "admin"
-            ? `L'assistente non risponde. Motivo: ${spiegaErroreAnthropic(e)}`
-            : "L'assistente non risponde in questo momento. Riprova tra poco.",
+        errore: `L'assistente non risponde. Motivo: ${spiegaErroreAnthropic(e)}`,
         conversazioneId,
       },
       { status: 502 },
@@ -115,9 +126,8 @@ export async function POST(req: Request) {
     .update({ aggiornato_il: new Date().toISOString() })
     .eq("id", conversazioneId);
 
-  const { data: aggiornato } = await sb.from("profili").select("gettoni").eq("id", profilo.id).single();
   const { data: conv } = await sb.from("conversazioni").select("*").eq("id", conversazioneId).single();
   const messaggi = await conUrlFoto((storia || []).concat(msg ? [msg] : []) as Messaggio[]);
 
-  return NextResponse.json({ conversazione: conv, messaggi, gettoni: aggiornato?.gettoni ?? 0 });
+  return NextResponse.json({ conversazione: conv, messaggi, macchina: macchine.find((m) => m.id === conv?.macchina_id) || null });
 }

@@ -25,11 +25,11 @@ export default async function Accedi({ searchParams }: { searchParams: Promise<{
           <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">
             {emailCollegata ? (
               <>
-                L&apos;indirizzo <b>{emailCollegata}</b> non è tra i clienti abilitati. Controlla di usare la stessa email a cui è
+                L&apos;indirizzo <b>{emailCollegata}</b> non è tra gli utenti abilitati. Controlla di usare la stessa email a cui è
                 arrivato l&apos;invito, oppure contatta il tecnico.
               </>
             ) : (
-              <>Questo indirizzo non è abilitato. AgriDiag è riservato ai clienti invitati: contatta il tecnico.</>
+              <>Questo indirizzo non è abilitato. AgriDiag è riservato al tecnico e ai colleghi invitati.</>
             )}
           </p>
         )}

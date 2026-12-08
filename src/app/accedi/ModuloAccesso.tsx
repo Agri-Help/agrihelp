@@ -97,7 +97,7 @@ export default function ModuloAccesso({ url, chiave }: { url: string; chiave: st
         <button type="button" className="text-sm text-slate-600 underline" onClick={() => { setErrore(""); setFase("email"); }}>
           Non hai la password? Ricevi un codice via email
         </button>
-        <p className="text-xs text-slate-600">Accesso riservato ai clienti invitati.</p>
+        <p className="text-xs text-slate-600">Accesso riservato al tecnico e ai colleghi invitati.</p>
       </form>
     );
   }
