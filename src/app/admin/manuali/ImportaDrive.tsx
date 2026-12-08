@@ -13,7 +13,19 @@ function tipoDa(nome: string) {
   const n = nome.toLowerCase();
   if (/bollettin|bulletin|service info|tsb/.test(n)) return "bollettino";
   if (/schem|wiring|elettric|idraulic/.test(n)) return "schema";
+  if (/officina|service|workshop|riparazion/.test(n)) return "officina";
   return "manuale";
+}
+
+/** Tipi di macchina che si possono scrivere davanti al modello nel nome della cartella. */
+const TIPI_MACCHINA =
+  /^(trattore|telescopico|pala( gommata| compatta)?|escavatore|miniescavatore|seminatrice|barra di semina|erpice( rotante)?|aratro|coltivatore|botte|irroratrice|spandiconcime|rotopressa|pressa|fasciatore|fasciatrice|impagliatrice|voltafieno|andanatore( a tappeto)?|falciacondizionatrice|falciatrice|livella|benna( trinciatrice)?|semovente|motore|tosaerba|tramoggia( frontale)?|telematica|diagnosi)\s+/i;
+
+/** Modello dalla cartella: "Seminatrice Optima F" → "Optima F" (il tipo serve solo a chi guarda Drive). */
+function modelloDa(cartella: string | undefined) {
+  const c = (cartella || "").trim();
+  const m = c.replace(TIPI_MACCHINA, "").trim();
+  return m || c;
 }
 
 function CopiaEmail({ email }: { email: string }) {
@@ -76,7 +88,7 @@ export default function ImportaDrive() {
             titolo: f.nome.replace(/\.pdf$/i, "").replace(/[_]+/g, " "),
             tipo: tipoDa(f.nome),
             marca: f.percorso[0] || "",
-            modelli: f.percorso[1] || "",
+            modelli: modelloDa(f.percorso[1]),
             link_drive: f.link,
             drive_file_id: f.id,
           },
