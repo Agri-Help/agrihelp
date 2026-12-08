@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIE, TIPI, idElencoModelli, iconaCategoria, nomeCategoria, nomeTipo, type Proposta } from "@/lib/categorie";
 import { eliminaDocumento } from "../azioni";
-import { apriPdf, apriPdfDaDrive, caricaPdfJs, riassuntoImmagini, salvaTutteLeImmagini } from "@/lib/pdfBrowser";
+import { apriPdf, caricaPdfJs, riassuntoImmagini, salvaTutteLeImmagini } from "@/lib/pdfBrowser";
 import { idDaLinkDrive } from "@/lib/linkDrive";
 
 export type Doc = {
@@ -56,21 +56,14 @@ function AggiungiImmagini({ d }: { d: Doc }) {
     await lavora(async () => apriPdf(await caricaPdfJs(), f));
   }
 
-  async function daDrive() {
-    if (!idDrive) return;
-    await lavora(async () => apriPdfDaDrive(await caricaPdfJs(), idDrive));
-  }
 
-  if (d.immagini) return <span className="text-sm text-slate-600">🖼️ con immagini</span>;
+  if (d.immagini) return <span className="text-sm text-slate-600">🖼️ immagini salvate</span>;
+  // su Drive: le pagine si vedono prendendole al momento da Drive, non serve salvarle
+  if (idDrive) return <span className="text-sm text-slate-600">📄 pagine da Drive</span>;
   return (
     <span className="text-sm">
-      {idDrive && (
-        <button type="button" className={`mr-2 underline ${lavoro ? "text-slate-500" : "text-slate-700"}`} disabled={lavoro} onClick={daDrive}>
-          🖼️ Aggiungi immagini da Drive
-        </button>
-      )}
       <label className={`underline ${lavoro ? "text-slate-500" : "cursor-pointer text-slate-700"}`}>
-        {idDrive ? "o da file" : "🖼️ Aggiungi immagini"}
+        🖼️ Aggiungi immagini
         <input type="file" accept="application/pdf" className="hidden" disabled={lavoro} onChange={scelto} />
       </label>
       {stato && <span className="ml-2 text-slate-600">{stato}</span>}

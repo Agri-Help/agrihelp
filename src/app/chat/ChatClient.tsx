@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { TestoAI } from "@/components/TestoAI";
 import { useVisorePagina } from "@/components/VisorePagina";
+import { PaginaDrive } from "@/components/PaginaDrive";
 import { fotogrammiDaVideo, riduciFoto } from "@/lib/immagini";
 import type { Conversazione, Macchina, Messaggio, Profilo } from "@/lib/tipi";
 import SceltaMacchina, { etichettaMacchina, stessaMacchina, tipoDi, type MacchinaScelta } from "./SceltaMacchina";
@@ -522,7 +523,7 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
         {m.ruolo === "assistente" && m.fotoUrl && m.fotoUrl.length > 0 && (
           <div className="mt-3 flex flex-col gap-2">
             {m.fotoUrl.map((u, i) => {
-              const pag = (m.foto?.[i] || "").match(/\/(\d+)\.jpg$/)?.[1];
+              const pag = ((m.foto || []).filter((p) => !p.startsWith("drive:"))[i] || "").match(/\/(\d+)\.jpg$/)?.[1];
               return (
                 <a key={i} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -531,6 +532,21 @@ function Bolla({ m, parla, onLeggi }: { m: Messaggio; parla: boolean; onLeggi: (
                 </a>
               );
             })}
+          </div>
+        )}
+        {m.ruolo === "assistente" && m.foto?.some((p) => p.startsWith("drive:")) && (
+          <div className="mt-3 flex flex-col gap-2">
+            {m.foto
+              .map((p) => p.match(/^drive:([0-9a-f-]{36})\/(\d+)$/i))
+              .filter((x): x is RegExpMatchArray => !!x)
+              .map((x) => (
+                <PaginaDrive
+                  key={x[0]}
+                  documentoId={x[1]}
+                  pagina={Number(x[2])}
+                  onApri={() => apriPagina({ titolo: m.fonti?.find((f) => f.pagina === Number(x[2]))?.titolo || "", pagina: Number(x[2]), documentoId: x[1] })}
+                />
+              ))}
           </div>
         )}
         {m.ruolo === "assistente" && (

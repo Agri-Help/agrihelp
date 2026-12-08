@@ -5,6 +5,7 @@ import type { Fonte, Macchina, Messaggio, Profilo } from "./tipi";
 import { nomeMacchina } from "./tipi";
 import { CATEGORIE, nomeCategoria, nomeTipo } from "./categorie";
 import { indirizzoSito } from "./sito";
+import { idDaLinkDrive } from "./linkDrive";
 
 const MODELLO = (process.env.CLAUDE_MODEL || "").trim() || "claude-opus-5-5";
 
@@ -52,7 +53,7 @@ USA I MANUALI E L'ESPERIENZA
 - Non dire mai che un'informazione "non c'è" se non hai prima cercato dentro il documento giusto con leggi_documento.
 - Per i CODICI ERRORE (es. SPN 204 FMI 14, E-0123, 523312.04, DTC P0101) usa prima cerca_codice, passando più scritture dello stesso codice, perché i manuali li scrivono in modi diversi: per SPN 204 FMI 14 prova per esempio "SPN 204", "204-14", "204.14", "204 14", "000204". Poi, se serve, cerca_manuali con il nome del componente.
 - Se trovi l'informazione, citala così: (📖 Titolo del documento, pag. N). Riporta al massimo una o due frasi brevi del manuale: non copiare mai pagine intere.
-- IMMAGINI: i documenti segnati "con immagini" hanno le pagine anche come immagine. Quando il disegno aiuta (procedura di smontaggio o sostituzione, posizione di un filtro, di un fusibile o di un connettore, schema, tabella, schermata del display) o l'utente chiede di vedere, usa mostra_pagine con le pagine giuste (al massimo 3), dopo aver trovato con leggi_documento o cerca_manuali quali sono. Le immagini compaiono sotto la tua risposta: guardale, spiega cosa mostrano e richiama i numeri o le lettere del disegno. Non mostrare mai capitoli interi né pagine non utili alla domanda.
+- IMMAGINI: i documenti segnati "con immagini" hanno le pagine anche come immagine. Quando il disegno aiuta (procedura di smontaggio o sostituzione, posizione di un filtro, di un fusibile o di un connettore, schema, tabella, schermata del display) o l'utente chiede di vedere, usa mostra_pagine con le pagine giuste (al massimo 3), dopo aver trovato con leggi_documento o cerca_manuali quali sono. Le immagini compaiono sotto la tua risposta: se le ricevi, guardale, spiega cosa mostrano e richiama i numeri o le lettere del disegno; se ricevi solo il testo della pagina, spiega a partire da quello e invita a guardare il disegno sotto la risposta. Non mostrare mai capitoli interi né pagine non utili alla domanda.
 - Le note "esperienza" sono soluzioni reali di ${NOME_TECNICO}: hanno la precedenza sul manuale generico.
 - Se non trovi nulla, dillo con onestà e ragiona dall'esperienza generale, senza inventare codici, valori, coppie di serraggio o procedure.
 
@@ -256,6 +257,7 @@ export type Documento = {
   pagine: number;
   link_drive: string | null;
   immagini?: boolean;
+  drive_file_id?: string | null;
 };
 
 export async function elencoDocumenti(): Promise<Documento[]> {
@@ -267,7 +269,7 @@ export async function elencoDocumenti(): Promise<Documento[]> {
 function descriviDocumenti(docs: Documento[]): string {
   if (!docs.length) return "DOCUMENTI DISPONIBILI: nessuno caricato per ora.";
   const riga = (d: Documento) =>
-    `- ${d.titolo} [${nomeTipo(d.tipo)}${d.marca ? `, ${d.marca}` : ""}${d.modelli ? `, ${d.modelli}` : ""}, ${d.pagine} pag.${d.immagini ? ", con immagini" : ""}]`;
+    `- ${d.titolo} [${nomeTipo(d.tipo)}${d.marca ? `, ${d.marca}` : ""}${d.modelli ? `, ${d.modelli}` : ""}, ${d.pagine} pag.${d.immagini || suDrive(d) ? ", con immagini" : ""}]`;
   const gruppi = [...CATEGORIE.map((c) => c.id as string), ""]
     .map((id) => ({ id, docs: docs.filter((d) => (d.categoria || "") === id) }))
     .filter((g) => g.docs.length);
@@ -277,12 +279,21 @@ function descriviDocumenti(docs: Documento[]): string {
   );
 }
 
-/** Prepara le immagini di alcune pagine: percorsi da mostrare all'utente e blocchi immagine per l'assistente. */
+/** Il manuale è su Google Drive? (allora le sue pagine si possono mostrare prendendole al momento dal PDF) */
+function suDrive(d: Documento) {
+  return !!(d.drive_file_id || idDaLinkDrive(d.link_drive));
+}
+
+/**
+ * Prepara alcune pagine da mostrare all'utente sotto la risposta.
+ * Immagine salvata nell'app → percorso "manuali/<id>/<n>.jpg" e l'assistente vede l'immagine;
+ * manuale su Drive → percorso "drive:<id>/<n>" (il telefono disegna la pagina dal PDF) e l'assistente ne riceve il testo.
+ */
 async function mostraPagine(docs: Documento[], input: Record<string, unknown>) {
   const doc = trovaDocumento(docs, String(input.documento || ""));
   const vuoto = { percorsi: [] as string[], fonti: [] as Fonte[] };
   if (!doc) return { ...vuoto, contenuto: "Documento non trovato." as string | Anthropic.Beta.BetaToolResultBlockParam["content"] };
-  if (!doc.immagini) return { ...vuoto, contenuto: `Il documento "${doc.titolo}" non ha le immagini delle pagine: descrivi a parole.` };
+  if (!doc.immagini && !suDrive(doc)) return { ...vuoto, contenuto: `Le pagine del documento "${doc.titolo}" non si possono mostrare: descrivi a parole.` };
   const pagine = Array.from(new Set((Array.isArray(input.pagine) ? input.pagine : []).map((x) => Math.floor(Number(x)))))
     .filter((n) => n >= 1 && n <= doc.pagine)
     .slice(0, 3);
@@ -290,15 +301,34 @@ async function mostraPagine(docs: Documento[], input: Record<string, unknown>) {
   const sb = supabaseAdmin();
   const percorsi: string[] = [];
   const blocchi: Anthropic.Beta.BetaToolResultBlockParam["content"] = [];
+  const daTesto: number[] = [];
   for (const n of pagine) {
-    const percorso = `manuali/${doc.id}/${n}.jpg`;
-    const { data } = await sb.storage.from("foto").download(percorso);
-    if (!data) continue;
-    percorsi.push(percorso);
-    blocchi.push({ type: "text", text: `${doc.titolo}, pag. ${n}:` });
-    blocchi.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from(await data.arrayBuffer()).toString("base64") } });
+    if (doc.immagini) {
+      const percorso = `manuali/${doc.id}/${n}.jpg`;
+      const { data } = await sb.storage.from("foto").download(percorso);
+      if (data) {
+        percorsi.push(percorso);
+        blocchi.push({ type: "text", text: `${doc.titolo}, pag. ${n}:` });
+        blocchi.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from(await data.arrayBuffer()).toString("base64") } });
+        continue;
+      }
+    }
+    if (suDrive(doc)) {
+      percorsi.push(`drive:${doc.id}/${n}`);
+      daTesto.push(n);
+    }
   }
-  if (!percorsi.length) return { ...vuoto, contenuto: "Immagini di queste pagine non disponibili: descrivi a parole." };
+  if (!percorsi.length) return { ...vuoto, contenuto: "Queste pagine non si possono mostrare: descrivi a parole." };
+  if (daTesto.length) {
+    const { data } = await sb.from("brani").select("pagina, testo").eq("documento_id", doc.id).in("pagina", daTesto).order("pagina");
+    for (const n of daTesto) {
+      const t = (data || []).filter((b) => b.pagina === n).map((b) => b.testo as string).join("\n").trim();
+      blocchi.push({
+        type: "text",
+        text: `${doc.titolo}, pag. ${n} (l'utente vede l'immagine della pagina; tu ne ricevi solo il testo):\n${t ? (t.length > 4000 ? t.slice(0, 4000) + "…" : t) : "(pagina senza testo, probabilmente solo disegno)"}`,
+      });
+    }
+  }
   blocchi.push({ type: "text", text: "Queste pagine verranno mostrate all'utente sotto la tua risposta." });
   return { percorsi, fonti: pagine.map((n) => ({ fonte: "manuale" as const, titolo: doc.titolo, pagina: n, link_drive: doc.link_drive })), contenuto: blocchi };
 }
