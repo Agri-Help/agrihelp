@@ -17,18 +17,32 @@ export async function GET() {
   try {
     const [{ cartelle, pdf }, { data: documenti }] = await Promise.all([
       elencaPdf(),
-      supabaseAdmin().from("documenti").select("id, drive_file_id, link_drive").limit(5000),
+      supabaseAdmin().from("documenti").select("*").limit(5000),
     ]);
-    const presenti = new Map<string, string>();
-    for (const d of documenti || []) {
+    type Riga = { id: string; titolo: string; marca: string | null; drive_file_id: string | null; link_drive: string | null; confermato?: boolean };
+    const presenti = new Map<string, Riga>();
+    for (const d of (documenti || []) as Riga[]) {
       const id = d.drive_file_id || idDaLinkDrive(d.link_drive);
-      if (id) presenti.set(id, d.id);
+      if (id && !presenti.has(id)) presenti.set(id, d);
     }
+    const suDrive = new Set(pdf.map((p) => p.id));
+    // manuali che sono nell'app ma non (più) nella cartella di Drive: caricati dal PC, oppure tolti o spostati fuori da Drive
+    const soloApp = ((documenti || []) as Riga[])
+      .filter((d) => {
+        const id = d.drive_file_id || idDaLinkDrive(d.link_drive);
+        return !id || !suDrive.has(id);
+      })
+      .map((d) => ({ id: d.id, titolo: d.titolo, marca: d.marca, daDrive: Boolean(d.drive_file_id || idDaLinkDrive(d.link_drive)) }))
+      .sort((a, b) => `${a.marca || ""} ${a.titolo}`.localeCompare(`${b.marca || ""} ${b.titolo}`));
     return NextResponse.json({
       collegato: true,
       email: chiave.client_email,
       cartelle,
-      pdf: pdf.map((p) => ({ ...p, documento: presenti.get(p.id) || null })),
+      pdf: pdf.map((p) => {
+        const d = presenti.get(p.id);
+        return { ...p, documento: d?.id || null, titoloApp: d?.titolo || null, pronto: d ? d.confermato !== false : false };
+      }),
+      soloApp,
     });
   } catch (e) {
     return NextResponse.json({ collegato: true, email: chiave.client_email, errore: e instanceof Error ? e.message : String(e) }, { status: 500 });

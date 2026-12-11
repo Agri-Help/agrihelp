@@ -14,7 +14,8 @@ type Corpo =
   | { azione: "proponi"; documento_id: string }
   | { azione: "immagine"; documento_id: string; pagina: number; dati: string }
   | { azione: "con_immagini"; documento_id: string }
-  | { azione: "conferma"; documento_id: string; titolo: string; categoria: string; marca?: string; modelli?: string; tipo: string };
+  | { azione: "conferma"; documento_id: string; titolo: string; categoria: string; marca?: string; modelli?: string; tipo: string }
+  | { azione: "sistema_drive"; documento_id: string };
 
 /** Riceve il testo dei manuali (estratto nel browser) pagina per pagina. */
 export async function POST(req: Request) {
@@ -107,6 +108,33 @@ export async function POST(req: Request) {
       })
       .eq("id", corpo.documento_id);
     if (error) return NextResponse.json({ errore: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  // Manuale preso da Drive: nome, marca e modello li decidono il file e le cartelle di Drive (come li ha ordinati il tecnico);
+  // l'assistente sceglie solo categoria e tipo. Il manuale va subito tra i «sistemati», così l'app resta uguale a Drive.
+  if (corpo.azione === "sistema_drive") {
+    const { data: doc, error } = await sb.from("documenti").select("id, drive_file_id, proposta").eq("id", corpo.documento_id).single();
+    if (error || !doc) return NextResponse.json({ errore: error?.message || "Documento non trovato" }, { status: 404 });
+    if (!doc.drive_file_id) return NextResponse.json({ errore: "Non è un manuale di Drive" }, { status: 400 });
+    let proposta = doc.proposta as { categoria?: string; tipo?: string } | null;
+    if (!proposta) {
+      try {
+        proposta = await proponiClassificazione(doc.id);
+      } catch (e) {
+        return NextResponse.json({ errore: spiegaErroreAnthropic(e) }, { status: 500 });
+      }
+    }
+    const { error: e2 } = await sb
+      .from("documenti")
+      .update({
+        categoria: ID_CATEGORIE.includes(String(proposta?.categoria)) ? proposta?.categoria : "altro",
+        ...(ID_TIPI.includes(String(proposta?.tipo)) ? { tipo: proposta?.tipo } : {}),
+        confermato: true,
+        proposta: null,
+      })
+      .eq("id", doc.id);
+    if (e2) return NextResponse.json({ errore: e2.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 
