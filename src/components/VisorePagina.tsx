@@ -1,16 +1,19 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { TestoAI } from "./TestoAI";
+import { usePaginaDrive } from "./PaginaDrive";
 
-export type Citazione = { titolo: string; pagina: number };
+export type Citazione = { titolo: string; pagina: number; documentoId?: string };
 
 type Dati = {
+  documentoId: string;
   titolo: string;
   pagina: number;
   pagine: number;
   immagine: string | null;
   testo: string | null;
   conImmagini: boolean;
+  daDrive: boolean;
   linkDrive: string | null;
   admin: boolean;
 };
@@ -38,6 +41,7 @@ function VisorePagina({ citazione, onCambia, onChiudi }: { citazione: Citazione;
     setErrore("");
     setIngrandita(false);
     const q = new URLSearchParams({ titolo: citazione.titolo, pagina: String(citazione.pagina) });
+    if (citazione.documentoId) q.set("doc", citazione.documentoId);
     if (soloTesto) q.set("solo_testo", "1");
     fetch(`/api/pagina?${q}`)
       .then(async (r) => {
@@ -58,9 +62,14 @@ function VisorePagina({ citazione, onCambia, onChiudi }: { citazione: Citazione;
     return () => window.removeEventListener("keydown", esc);
   }, [onChiudi]);
 
+  // niente immagine salvata ma manuale su Drive: la pagina si disegna qui, presa al momento dal PDF
+  const drive = usePaginaDrive(dati && !dati.immagine && dati.daDrive && !soloTesto ? dati.documentoId : null, citazione.pagina);
+  const immagine = dati?.immagine || drive.url;
+  const aspettoDrive = !!dati && !dati.immagine && dati.daDrive && !soloTesto && !drive.url && !drive.errore;
+
   const vai = (n: number) => {
     setSoloTesto(false);
-    onCambia({ titolo: dati?.titolo || citazione.titolo, pagina: n });
+    onCambia({ titolo: dati?.titolo || citazione.titolo, pagina: n, documentoId: dati?.documentoId });
   };
   const ultima = dati?.pagine || 0;
 
@@ -80,13 +89,15 @@ function VisorePagina({ citazione, onCambia, onChiudi }: { citazione: Citazione;
       </div>
 
       <div className="flex-1 overflow-auto" onClick={(e) => e.target === e.currentTarget && onChiudi()}>
-        {!dati && !errore && <p className="p-6 text-center text-white/80">Apro la pagina…</p>}
+        {((!dati && !errore) || aspettoDrive) && (
+          <p className="p-6 text-center text-white/80">{aspettoDrive ? "Prendo la pagina da Google Drive…" : "Apro la pagina…"}</p>
+        )}
         {errore && <p className="m-4 rounded-lg bg-white p-4 text-center text-slate-700">{errore}</p>}
-        {dati?.immagine && (
+        {dati && immagine && (
           <div className={ingrandita ? "w-[220%] max-w-none" : "mx-auto max-w-3xl"}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={dati.immagine}
+              src={immagine}
               alt={`${dati.titolo}, pagina ${dati.pagina}`}
               className="w-full bg-white"
               onClick={() => setIngrandita((x) => !x)}
@@ -94,14 +105,16 @@ function VisorePagina({ citazione, onCambia, onChiudi }: { citazione: Citazione;
             />
           </div>
         )}
-        {dati && !dati.immagine && (
+        {dati && !immagine && !aspettoDrive && (
           <div className="mx-auto max-w-3xl p-3">
             <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              {dati.conImmagini
-                ? "L'immagine di questa pagina non c'è: ecco il testo."
-                : dati.admin
-                  ? "Questo manuale è caricato solo come testo. Per vedere le pagine come immagine: Pannello tecnico → Manuali → 🖼️ Aggiungi immagini."
-                  : "Di questo manuale è disponibile solo il testo."}
+              {drive.errore
+                ? `Non riesco a prendere la pagina da Google Drive (${drive.errore}): ecco il testo.`
+                : dati.conImmagini || dati.daDrive
+                  ? "L'immagine di questa pagina non c'è: ecco il testo."
+                  : dati.admin
+                    ? "Questo manuale non è collegato a Google Drive: si vede solo il testo. Importalo da Drive (Pannello tecnico → Manuali) per vedere le pagine."
+                    : "Di questo manuale è disponibile solo il testo."}
             </div>
             <pre className="whitespace-pre-wrap rounded-lg bg-white p-4 font-sans text-sm text-slate-800">
               {dati.testo || "Questa pagina non contiene testo leggibile."}
@@ -114,7 +127,7 @@ function VisorePagina({ citazione, onCambia, onChiudi }: { citazione: Citazione;
         <button className="rounded-full bg-white/15 px-3 py-1.5 disabled:opacity-40" disabled={citazione.pagina <= 1} onClick={() => vai(citazione.pagina - 1)}>
           ◀ pag. {citazione.pagina - 1 || ""}
         </button>
-        {dati?.immagine && (
+        {dati && immagine && (
           <button className="rounded-full bg-white/15 px-3 py-1.5" onClick={() => setIngrandita((x) => !x)}>
             {ingrandita ? "🔍 Adatta" : "🔍 Ingrandisci"}
           </button>

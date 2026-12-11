@@ -263,3 +263,51 @@ export async function salvaIstruzioni(f: FormData) {
   revalidatePath("/admin/istruzioni");
   redirect("/admin/istruzioni?salvato=1");
 }
+
+/** Byte occupati dalle immagini salvate delle pagine di un manuale (cartella manuali/<id> dell'archivio "foto"). */
+async function fileImmagini(id: string) {
+  const sb = supabaseAdmin();
+  const tutti: { name: string; metadata?: { size?: number } | null }[] = [];
+  for (let da = 0; da < 20000; da += 1000) {
+    const { data } = await sb.storage.from("foto").list(`manuali/${id}`, { limit: 1000, offset: da });
+    if (!data?.length) break;
+    tutti.push(...data);
+    if (data.length < 1000) break;
+  }
+  return tutti;
+}
+
+/** Spazio occupato su Supabase dalle immagini delle pagine, manuale per manuale. */
+export async function spazioImmagini(ids: string[]): Promise<Record<string, { pagine: number; mb: number }>> {
+  await richiediAdmin();
+  const out: Record<string, { pagine: number; mb: number }> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      const f = await fileImmagini(id);
+      const byte = f.reduce((n, x) => n + (Number(x.metadata?.size) || 0), 0);
+      out[id] = { pagine: f.length, mb: Math.round(byte / 1e5) / 10 };
+    }),
+  );
+  return out;
+}
+
+/**
+ * Cancella le immagini salvate delle pagine di un manuale per liberare spazio su Supabase.
+ * Il testo resta; se il manuale è su Google Drive le pagine si continuano a vedere prendendole da lì.
+ * Lo fa solo Aldo, premendo il pulsante e confermando.
+ */
+export async function togliImmagini(id: string): Promise<{ tolte: number; errore?: string }> {
+  await richiediAdmin();
+  const sb = supabaseAdmin();
+  let tolte = 0;
+  for (let giro = 0; giro < 40; giro++) {
+    const { data } = await sb.storage.from("foto").list(`manuali/${id}`, { limit: 1000 });
+    if (!data?.length) break;
+    const { error } = await sb.storage.from("foto").remove(data.map((x) => `manuali/${id}/${x.name}`));
+    if (error) return { tolte, errore: error.message };
+    tolte += data.length;
+  }
+  const { error } = await sb.from("documenti").update({ immagini: false }).eq("id", id);
+  revalidatePath("/admin/manuali");
+  return { tolte, errore: error?.message };
+}

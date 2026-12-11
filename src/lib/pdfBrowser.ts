@@ -7,6 +7,9 @@ export type DocPdf = Awaited<ReturnType<PdfJs["getDocument"]>["promise"]>;
  * PDF.js completo (versione 6.4.299, "legacy" per i browser meno recenti) con un worker separato:
  * la pagina resta reattiva e le immagini JPEG2000/JBIG2 dei manuali si decodificano.
  * I file in /public/pdfjs vanno aggiornati insieme alla versione di pdfjs-dist.
+ * ATTENZIONE: public/pdfjs/pdf.worker.min.mjs ha una piccola modifica fatta a mano. In "_parsedAnnotations"
+ * `this.pdfManager.ensureDoc("fieldObjects")` è sostituito da `null`: senza, nei manuali con campi modulo
+ * disegnare UNA pagina faceva scaricare da Drive l'intero PDF (anche 140 MB). Va rifatta se si aggiorna pdfjs.
  */
 export async function caricaPdfJs(): Promise<PdfJs> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -25,11 +28,11 @@ export async function apriPdf(pdfjs: PdfJs, f: File): Promise<DocPdf> {
 const PEZZO_DRIVE = 2 << 20; // il server manda al massimo pochi MB per volta
 
 /** Legge un pezzo (byte da "inizio" a "fine" escluso) di un PDF su Google Drive, riprovando se la rete fa i capricci. */
-async function pezzoDrive(id: string, inizio: number, fine: number): Promise<{ dati: Uint8Array; totale: number }> {
+async function pezzoDrive(id: string, inizio: number, fine: number, indirizzo = "/api/admin/drive/file?id="): Promise<{ dati: Uint8Array; totale: number }> {
   let ultimo: unknown;
   for (let tentativo = 0; tentativo < 4; tentativo++) {
     try {
-      const r = await fetch(`/api/admin/drive/file?id=${encodeURIComponent(id)}&da=${inizio}&a=${fine - 1}`);
+      const r = await fetch(`${indirizzo}${encodeURIComponent(id)}&da=${inizio}&a=${fine - 1}`);
       if (!r.ok) {
         const m = (await r.json().catch(() => ({}))).errore || `errore ${r.status}`;
         if (r.status < 500) throw Object.assign(new Error(m), { definitivo: true });
@@ -46,15 +49,16 @@ async function pezzoDrive(id: string, inizio: number, fine: number): Promise<{ d
 }
 
 /** Apre un PDF che sta su Google Drive, scaricandolo a pezzi solo quando servono. */
-export async function apriPdfDaDrive(pdfjs: PdfJs, id: string): Promise<DocPdf> {
-  const primo = await pezzoDrive(id, 0, 1 << 20);
+export async function apriPdfDaDrive(pdfjs: PdfJs, id: string, indirizzo?: string): Promise<DocPdf> {
+  const pezzoDrive_ = (id: string, inizio: number, fine: number) => pezzoDrive(id, inizio, fine, indirizzo);
+  const primo = await pezzoDrive_(id, 0, 1 << 20);
   const totale = primo.totale || primo.dati.length;
   return apriPdfA(
     pdfjs,
     totale,
     async (inizio, fine) => {
       const parti: Uint8Array[] = [];
-      for (let da = inizio; da < fine; da += PEZZO_DRIVE) parti.push((await pezzoDrive(id, da, Math.min(fine, da + PEZZO_DRIVE))).dati);
+      for (let da = inizio; da < fine; da += PEZZO_DRIVE) parti.push((await pezzoDrive_(id, da, Math.min(fine, da + PEZZO_DRIVE))).dati);
       if (parti.length === 1) return parti[0];
       const tutto = new Uint8Array(parti.reduce((n, p) => n + p.length, 0));
       let pos = 0;
@@ -202,4 +206,43 @@ export function riassuntoImmagini(r: { salvate: number; saltate: number[]; ultim
   if (!r.saltate.length) return `🖼️ ${r.salvate} immagini salvate`;
   const elenco = r.saltate.slice(0, 10).join(", ") + (r.saltate.length > 10 ? "…" : "");
   return `🖼️ ${r.salvate} immagini salvate, ${r.saltate.length} pagine saltate (${elenco})`;
+}
+
+// PDF dei manuali già aperti in questa pagina (così cambiare pagina non riapre il manuale)
+const aperti = new Map<string, Promise<DocPdf>>();
+
+/** Apre il PDF di un manuale dell'app leggendolo da Google Drive (per chiunque sia collegato all'app). */
+export function apriManualeDaDrive(documentoId: string): Promise<DocPdf> {
+  let p = aperti.get(documentoId);
+  if (!p) {
+    p = caricaPdfJs().then((pdfjs) => apriPdfDaDrive(pdfjs, documentoId, "/api/pagina/pdf?doc="));
+    p.catch(() => aperti.delete(documentoId));
+    aperti.set(documentoId, p);
+  }
+  return p;
+}
+
+/** Disegna una pagina di un manuale preso da Drive e restituisce un indirizzo d'immagine da mostrare. */
+export async function disegnaPaginaDaDrive(documentoId: string, n: number, larghezza = 1600): Promise<string> {
+  const pdf = await entro(apriManualeDaDrive(documentoId), 60000, "Google Drive non risponde: riprova");
+  const pagina = await entro(pdf.getPage(n), 60000, `pagina ${n}: non riesco ad aprirla`);
+  const base = pagina.getViewport({ scale: 1 });
+  const vista = pagina.getViewport({ scale: Math.min(4, larghezza / Math.max(base.width, 1)) });
+  const tela = document.createElement("canvas");
+  tela.width = Math.round(vista.width);
+  tela.height = Math.round(vista.height);
+  const ctx = tela.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, tela.width, tela.height);
+  // annotationMode 0 = senza link e campi modulo del PDF (non servono e farebbero leggere tutto il manuale)
+  const compito = pagina.render({ canvasContext: ctx, viewport: vista, canvas: tela, annotationMode: 0 } as Parameters<typeof pagina.render>[0]);
+  try {
+    await entro(compito.promise, 60000, `pagina ${n}: il disegno non finisce`, () => compito.cancel());
+  } finally {
+    pagina.cleanup();
+  }
+  const blob = await new Promise<Blob | null>((ok) => tela.toBlob(ok, "image/jpeg", 0.85));
+  tela.width = tela.height = 0;
+  if (!blob) throw new Error(`pagina ${n}: immagine non riuscita`);
+  return URL.createObjectURL(blob);
 }

@@ -3,6 +3,8 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { CATEGORIE } from "@/lib/categorie";
 import CaricaManuali from "./CaricaManuali";
 import ImportaDrive from "./ImportaDrive";
+import LiberaSpazio from "./LiberaSpazio";
+import { idDaLinkDrive } from "@/lib/linkDrive";
 import { DaRiordinare, SchedaDocumento, type Doc } from "./Riordina";
 
 export default async function Manuali({ searchParams }: { searchParams: Promise<{ categoria?: string; marca?: string | string[]; cerca?: string | string[] }> }) {
@@ -62,11 +64,19 @@ export default async function Manuali({ searchParams }: { searchParams: Promise<
       <div className="scheda">
         <h2 className="text-lg font-bold">Manuali da Google Drive</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Importa i PDF direttamente dalla cartella di Drive condivisa con l&apos;app, senza scaricarli. I manuali restano su Drive: ai clienti
-          arrivano solo brevi estratti e la pagina citata.
+          Importa i PDF direttamente dalla cartella di Drive condivisa con l&apos;app, senza scaricarli. I manuali restano su Drive: quando l&apos;assistente
+          cita una pagina, l&apos;app la prende al momento da Drive e la mostra, senza occupare spazio su Supabase.
         </p>
         <ImportaDrive />
       </div>
+
+      {tutti.some((d) => d.immagini) && (
+        <LiberaSpazio
+          manuali={tutti
+            .filter((d) => d.immagini)
+            .map((d) => ({ id: d.id, titolo: d.titolo, suDrive: !!(d.drive_file_id || idDaLinkDrive(d.link_drive)) }))}
+        />
+      )}
 
       {manca0002 && (
         <div className="scheda border border-petrolio/40">

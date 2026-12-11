@@ -38,7 +38,6 @@ export default function ImportaDrive() {
   const [dati, setDati] = useState<Risposta | null>(null);
   const [carico, setCarico] = useState(false);
   const [scelti, setScelti] = useState<Set<string>>(new Set());
-  const [conImmagini, setConImmagini] = useState(true);
   const [stati, setStati] = useState<Record<string, Stato>>({});
   const [lavoro, setLavoro] = useState(false);
 
@@ -80,7 +79,7 @@ export default function ImportaDrive() {
             link_drive: f.link,
             drive_file_id: f.id,
           },
-          conImmagini,
+          false,
           (m) => aggiorna({ msg: m }),
         );
         await pdf.cleanup();
@@ -187,22 +186,10 @@ export default function ImportaDrive() {
               );
             })}
           </div>
-          <fieldset className="flex flex-col gap-1">
-            <label className="flex items-center gap-2">
-              <input type="radio" name="drive-contenuto" checked={conImmagini} disabled={lavoro} onChange={() => setConImmagini(true)} />
-              Testo e immagini delle pagine (l&apos;assistente mostra la pagina citata; più lento)
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="drive-contenuto" checked={!conImmagini} disabled={lavoro} onChange={() => setConImmagini(false)} />
-              Solo testo (veloce, occupa poco spazio)
-            </label>
-          </fieldset>
-          {conImmagini && (
-            <p className="text-xs text-slate-600">
-              Le immagini occupano circa 0,15 MB a pagina (un manuale da 300 pagine ≈ 45 MB). Il piano gratuito di Supabase ha 1 GB: bastano
-              circa 30-40 manuali con immagini, quindi scegli quelli che usi di più.
-            </p>
-          )}
+          <p className="text-xs text-slate-600">
+            Si salva solo il testo: quando l&apos;assistente cita una pagina, l&apos;app la prende al momento da Drive e la mostra, senza occupare
+            spazio su Supabase.
+          </p>
           <div className="flex flex-wrap items-center gap-3">
             <button className="bottone" disabled={lavoro || !sceltiLista.length} onClick={importa}>
               {lavoro ? "Sto importando…" : `Importa ${sceltiLista.length || ""} PDF${mb ? ` (${Math.round(mb)} MB)` : ""}`}
