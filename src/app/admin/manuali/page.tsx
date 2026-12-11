@@ -52,7 +52,16 @@ export default async function Manuali({ searchParams }: { searchParams: Promise<
   return (
     <div className="flex flex-col gap-5">
       <div className="scheda">
-        <h1 className="text-lg font-bold">Aggiungi manuali e bollettini</h1>
+        <h1 className="text-lg font-bold">📂 Archivio manuali, come su Google Drive</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Le stesse cartelle che vedi su Drive (marca → macchina → file), con accanto lo stato nell&apos;app. Metti i PDF su Drive e importali da qui, senza scaricarli. I manuali restano su Drive: quando l&apos;assistente
+          cita una pagina, l&apos;app la prende al momento da Drive e la mostra, senza occupare spazio su Supabase.
+        </p>
+        <ImportaDrive />
+      </div>
+
+      <div className="scheda">
+        <h2 className="text-lg font-bold">Aggiungi un PDF dal telefono o dal computer</h2>
         <p className="mt-1 text-sm text-slate-600">
           Scegli uno o più PDF dal telefono o dal computer. Il testo viene letto pagina per pagina e messo a disposizione
           dell&apos;assistente: il PDF non viene caricato né condiviso con i clienti, che vedono solo brevi estratti e il numero di pagina.
@@ -61,14 +70,6 @@ export default async function Manuali({ searchParams }: { searchParams: Promise<
         <CaricaManuali />
       </div>
 
-      <div className="scheda">
-        <h2 className="text-lg font-bold">Manuali da Google Drive</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Importa i PDF direttamente dalla cartella di Drive condivisa con l&apos;app, senza scaricarli. I manuali restano su Drive: quando l&apos;assistente
-          cita una pagina, l&apos;app la prende al momento da Drive e la mostra, senza occupare spazio su Supabase.
-        </p>
-        <ImportaDrive />
-      </div>
 
       {tutti.some((d) => d.immagini) && (
         <LiberaSpazio

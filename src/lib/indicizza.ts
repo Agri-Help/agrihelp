@@ -70,6 +70,17 @@ export async function indicizzaPdf(pdf: DocPdf, dati: DatiManuale, conImmagini: 
     notaImmagini = ` ${riassuntoImmagini(r)}.`;
   }
   stato(`✅ Fatto (${totale} pagine).${notaImmagini} Preparo la proposta di nome e categoria…`);
+  if (dati.drive_file_id) {
+    // da Drive: nome, marca e modello vengono dalle cartelle; l'assistente sceglie solo la categoria e il manuale è subito pronto
+    const s = await fetch("/api/admin/manuali", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ azione: "sistema_drive", documento_id: id }),
+    }).catch(() => null);
+    return s?.ok
+      ? `✅ Fatto (${totale} pagine), già pronto per l'assistente.`
+      : `✅ Fatto (${totale} pagine). Categoria automatica non riuscita: sistemalo in «Da riordinare».`;
+  }
   const p = await fetch("/api/admin/manuali", {
     method: "POST",
     headers: { "content-type": "application/json" },
