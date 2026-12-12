@@ -12,7 +12,7 @@ export const maxDuration = 120;
 type Corpo = {
   conversazioneId?: string | null;
   macchinaId?: string | null;
-  macchina?: { marca?: string; modello?: string } | null; // macchina su cui si lavora (dall'elenco o scritta a mano)
+  macchina?: { marca?: string; modello?: string; matricola?: string; anno?: number } | null; // macchina su cui si lavora (dall'elenco, scritta a mano o letta dalla targhetta)
   testo?: string;
   foto?: string[]; // immagini JPEG in base64 (già ridotte dal telefono)
 };
@@ -37,15 +37,29 @@ export async function POST(req: Request) {
   // Macchina scelta nella chat: la ritrova tra quelle già usate o la aggiunge
   const marca = (corpo.macchina?.marca || "").trim().slice(0, 80);
   const modello = (corpo.macchina?.modello || "").trim().slice(0, 120);
+  const matricola = String(corpo.macchina?.matricola || "").replace(/\s+/g, "").toUpperCase().slice(0, 60);
+  const annoNum = Number(corpo.macchina?.anno);
+  const anno = Number.isInteger(annoNum) && annoNum >= 1900 && annoNum <= 2100 ? annoNum : null;
   let macchinaScelta: string | null | undefined = undefined; // undefined = non indicata dal telefono
   if (corpo.macchina === null) macchinaScelta = null;
   if (marca && modello) {
-    const esistente = macchine.find((m) => m.marca.toLowerCase() === marca.toLowerCase() && m.modello.toLowerCase() === modello.toLowerCase());
-    if (esistente) macchinaScelta = esistente.id;
-    else {
+    // Con la matricola (letta dalla targhetta) ogni esemplare è una macchina a sé
+    const esistente = macchine.find(
+      (m) =>
+        m.marca.toLowerCase() === marca.toLowerCase() &&
+        m.modello.toLowerCase() === modello.toLowerCase() &&
+        (m.matricola || "").toUpperCase() === matricola,
+    );
+    if (esistente) {
+      macchinaScelta = esistente.id;
+      if (anno && !esistente.anno) {
+        await sb.from("macchine").update({ anno }).eq("id", esistente.id);
+        esistente.anno = anno;
+      }
+    } else {
       const { data: nuovaMacchina } = await sb
         .from("macchine")
-        .insert({ cliente_id: profilo.id, marca, modello, tipo: (tipoMacchina(marca, modello) || "macchina").toLowerCase() })
+        .insert({ cliente_id: profilo.id, marca, modello, matricola: matricola || null, anno, tipo: (tipoMacchina(marca, modello) || "macchina").toLowerCase() })
         .select("*")
         .single();
       if (nuovaMacchina) {

@@ -8,11 +8,17 @@ import { PaginaDrive } from "@/components/PaginaDrive";
 import { fotogrammiDaVideo, riduciFoto } from "@/lib/immagini";
 import type { Conversazione, Macchina, Messaggio, Profilo } from "@/lib/tipi";
 import SceltaMacchina, { etichettaMacchina, stessaMacchina, tipoDi, type MacchinaScelta } from "./SceltaMacchina";
+import Targhetta from "./Targhetta";
 
 const CHIAVE_MACCHINA = "agridiag-macchina";
 
 // Foto per messaggio (un video diventa alcuni fotogrammi)
 const MAX_FOTO = 4;
+
+/** Dalla riga salvata in "macchine" alla macchina scelta nella chat (con matricola e anno se ci sono). */
+function daRiga(m: Macchina): MacchinaScelta {
+  return { marca: m.marca, modello: m.modello, ...(m.matricola ? { matricola: m.matricola } : {}), ...(m.anno ? { anno: m.anno } : {}) };
+}
 
 type Props = {
   profilo: Profilo;
@@ -38,7 +44,7 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
   const [conversazioni, setConversazioni] = useState(conversazioniIniziali);
   const [attiva, setAttiva] = useState<Conversazione | null>(null);
   const [messaggi, setMessaggi] = useState<Messaggio[]>([]);
-  const [macchina, setMacchina] = useState<MacchinaScelta | null>(macchine.length === 1 ? { marca: macchine[0].marca, modello: macchine[0].modello } : null);
+  const [macchina, setMacchina] = useState<MacchinaScelta | null>(macchine.length === 1 ? daRiga(macchine[0]) : null);
   const [sceltaAperta, setSceltaAperta] = useState(false);
   const [testo, setTesto] = useState("");
   const [foto, setFoto] = useState<string[]>([]);
@@ -54,6 +60,8 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
   const galleriaInput = useRef<HTMLInputElement>(null);
   const [sceltaFoto, setSceltaFoto] = useState(false);
   const [leggoVideo, setLeggoVideo] = useState(false);
+  const targhettaInput = useRef<HTMLInputElement>(null);
+  const [fotoTarghetta, setFotoTarghetta] = useState<File | null>(null);
 
   const tecnicoCapo = profilo.ruolo === "admin";
   const areaTesto = useRef<HTMLTextAreaElement>(null);
@@ -61,7 +69,7 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
   // Macchine già usate (le più recenti prima): servono come "Recenti" nella scelta
   const recenti: MacchinaScelta[] = [];
   for (const m of [...macchine].reverse()) {
-    const x = { marca: m.marca, modello: m.modello };
+    const x = daRiga(m);
     if (!recenti.some((r) => stessaMacchina(r, x))) recenti.push(x);
   }
 
@@ -73,9 +81,17 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
     } catch {}
   }, []);
 
+  /** Apre la fotocamera per la targhetta (o il QR) della macchina. */
+  function inquadraTarghetta() {
+    setSceltaAperta(false);
+    setSceltaFoto(false);
+    targhettaInput.current?.click();
+  }
+
   function scegliMacchina(m: MacchinaScelta | null) {
     setMacchina(m);
     setSceltaAperta(false);
+    setFotoTarghetta(null);
     try {
       if (m) localStorage.setItem(CHIAVE_MACCHINA, JSON.stringify(m));
       else localStorage.removeItem(CHIAVE_MACCHINA);
@@ -100,7 +116,7 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
     setAttiva(c);
     setMessaggi([]);
     const m = macchine.find((x) => x.id === c.macchina_id);
-    setMacchina(m ? { marca: m.marca, modello: m.modello } : null);
+    setMacchina(m ? daRiga(m) : null);
     const r = await fetch(`/api/conversazioni/${c.id}`);
     if (r.ok) {
       const d = await r.json();
@@ -313,7 +329,15 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
               <span className="min-w-0 truncate font-medium">{macchina ? etichettaMacchina(macchina) : "Scegli la macchina"}</span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-slate-500"><path d="m6 9 6 6 6-6" /></svg>
             </button>
-            <p className="-mt-2 text-sm text-slate-500">{tipo || (macchina ? "Macchina su cui lavori" : "Tocca per scegliere su cosa lavori")}</p>
+            <p className="-mt-2 text-sm text-slate-500">
+              {macchina
+                ? [tipo || "Macchina su cui lavori", macchina.matricola && `matr. ${macchina.matricola}`, macchina.anno].filter(Boolean).join(" · ")
+                : "Tocca per scegliere su cosa lavori"}
+            </p>
+            <button onClick={inquadraTarghetta} className="flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium text-petrolio active:bg-tenue">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" /><rect x="7" y="8" width="10" height="8" rx="1" /></svg>
+              Inquadra targhetta o QR
+            </button>
           </div>
         )}
 
@@ -348,6 +372,7 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
       <footer className="px-3 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-1">
         {errore && <p className="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{errore}</p>}
         <input ref={fileInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
+        <input ref={targhettaInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setFotoTarghetta(f); e.target.value = ""; }} />
         <input ref={galleriaInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { aggiungiFoto(e.target.files); e.target.value = ""; }} />
         <div className="rounded-[26px] border border-bordo bg-carta px-2 pb-2 pt-1 shadow-[0_2px_12px_rgba(20,41,74,.08)]">
           {foto.length > 0 && (
@@ -405,6 +430,9 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
                     <button className="flex w-full items-center gap-3 border-t border-bordo px-4 py-3 text-left active:bg-tenue" onClick={() => { setSceltaFoto(false); galleriaInput.current?.click(); }}>
                       🖼️ Dalla galleria (foto o video)
                     </button>
+                    <button className="flex w-full items-center gap-3 border-t border-bordo px-4 py-3 text-left active:bg-tenue" onClick={inquadraTarghetta}>
+                      🏷️ Inquadra targhetta o QR
+                    </button>
                   </div>
                 </>
               )}
@@ -442,7 +470,12 @@ export default function ChatClient({ profilo, macchine: macchineIniziali, conver
         </div>
       </footer>
 
-      {sceltaAperta && <SceltaMacchina scelta={macchina} recenti={recenti} onScegli={scegliMacchina} onChiudi={() => setSceltaAperta(false)} />}
+      {sceltaAperta && (
+        <SceltaMacchina scelta={macchina} recenti={recenti} onScegli={scegliMacchina} onChiudi={() => setSceltaAperta(false)} onTarghetta={inquadraTarghetta} />
+      )}
+      {fotoTarghetta && (
+        <Targhetta key={fotoTarghetta.name + fotoTarghetta.lastModified} file={fotoTarghetta} onUsa={scegliMacchina} onRifai={inquadraTarghetta} onChiudi={() => setFotoTarghetta(null)} />
+      )}
 
       {/* Menu laterale: chat recenti */}
       {menu && (
