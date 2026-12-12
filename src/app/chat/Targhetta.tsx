@@ -145,7 +145,7 @@ export default function Targhetta({ file, onUsa, onRifai, onChiudi }: Props) {
                   Modello
                   <input className="campo-input mt-0.5" value={modello} onChange={(e) => setModello(e.target.value)} />
                 </label>
-                <label className="col-span-1 text-xs text-slate-500">
+                <label className="col-span-2 text-xs text-slate-500">
                   Matricola
                   <input className="campo-input mt-0.5 font-mono" value={matricola} onChange={(e) => setMatricola(e.target.value)} autoCapitalize="characters" />
                 </label>
