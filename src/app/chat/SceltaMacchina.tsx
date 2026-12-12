@@ -2,8 +2,8 @@
 import { useMemo, useState } from "react";
 import { MACCHINE_NOTE, MARCHE_NOTE, tipoMacchina } from "@/lib/categorie";
 
-/** La macchina su cui si sta lavorando: marca e modello (dall'elenco o scritti a mano). */
-export type MacchinaScelta = { marca: string; modello: string };
+/** La macchina su cui si sta lavorando: marca e modello (dall'elenco, scritti a mano o letti dalla targhetta). */
+export type MacchinaScelta = { marca: string; modello: string; matricola?: string; anno?: number };
 
 export function etichettaMacchina(m: MacchinaScelta) {
   return `${m.marca} ${m.modello}`.trim();
@@ -11,7 +11,11 @@ export function etichettaMacchina(m: MacchinaScelta) {
 
 export function stessaMacchina(a: MacchinaScelta | null, b: MacchinaScelta | null) {
   if (!a || !b) return a === b;
-  return a.marca.toLowerCase() === b.marca.toLowerCase() && a.modello.toLowerCase() === b.modello.toLowerCase();
+  return (
+    a.marca.toLowerCase() === b.marca.toLowerCase() &&
+    a.modello.toLowerCase() === b.modello.toLowerCase() &&
+    (a.matricola || "").toUpperCase() === (b.matricola || "").toUpperCase()
+  );
 }
 
 type Props = {
@@ -19,10 +23,11 @@ type Props = {
   recenti: MacchinaScelta[];
   onScegli: (m: MacchinaScelta | null) => void;
   onChiudi: () => void;
+  onTarghetta: () => void;
 };
 
 /** Pannello dal basso per scegliere la macchina: cerca, recenti, elenco per marca, "altra macchina". */
-export default function SceltaMacchina({ scelta, recenti, onScegli, onChiudi }: Props) {
+export default function SceltaMacchina({ scelta, recenti, onScegli, onChiudi, onTarghetta }: Props) {
   const [cerca, setCerca] = useState("");
   const [altra, setAltra] = useState(false);
   const [marca, setMarca] = useState("");
@@ -40,20 +45,24 @@ export default function SceltaMacchina({ scelta, recenti, onScegli, onChiudi }: 
     return out;
   }, [filtro]);
 
-  const recentiFiltrati = recenti.filter((r) => !filtro || etichettaMacchina(r).toLowerCase().includes(filtro)).slice(0, 5);
+  const recentiFiltrati = recenti.filter((r) => !filtro || `${etichettaMacchina(r)} ${r.matricola || ""}`.toLowerCase().includes(filtro)).slice(0, 5);
 
   function voce(m: MacchinaScelta, tipo?: string) {
     const attiva = stessaMacchina(m, scelta);
     return (
       <button
-        key={etichettaMacchina(m)}
+        key={etichettaMacchina(m) + (m.matricola || "")}
         type="button"
         onClick={() => onScegli(m)}
         className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ${attiva ? "bg-petrolio/10" : "active:bg-tenue"}`}
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate">{m.modello}</span>
-          {tipo && <span className="block text-xs text-slate-500">{tipo}</span>}
+          {(tipo || m.matricola) && (
+            <span className="block text-xs text-slate-500">
+              {[tipo, m.matricola && `matr. ${m.matricola}`, m.anno].filter(Boolean).join(" · ")}
+            </span>
+          )}
         </span>
         {attiva && <span className="text-petrolio">✓</span>}
       </button>
@@ -77,6 +86,21 @@ export default function SceltaMacchina({ scelta, recenti, onScegli, onChiudi }: 
           </button>
         </div>
         <div className="px-4 pb-2">
+          <button
+            type="button"
+            onClick={onTarghetta}
+            className="mb-2 flex w-full items-center gap-3 rounded-2xl bg-petrolio px-4 py-3 text-left text-white active:bg-petrolio-scuro"
+          >
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
+              <rect x="7" y="8" width="10" height="8" rx="1" />
+              <path d="M9 11h6M9 13.5h4" />
+            </svg>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Inquadra la targhetta</span>
+              <span className="block text-xs text-white/80">o il QR della macchina: riconosco modello e matricola</span>
+            </span>
+          </button>
           <input
             className="campo-input rounded-full py-2.5"
             placeholder="Cerca marca o modello…"

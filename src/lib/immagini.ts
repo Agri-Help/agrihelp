@@ -64,3 +64,27 @@ export async function fotogrammiDaVideo(file: File, quanti = 4, lato = 1280, qua
     URL.revokeObjectURL(url);
   }
 }
+
+/** Cerca un codice QR nella foto (decodificato sul telefono). Restituisce il testo o "" se non c'è. */
+export async function leggiQr(dataUrl: string): Promise<string> {
+  const { default: jsQR } = await import("jsqr");
+  const img = await new Promise<HTMLImageElement>((ok, ko) => {
+    const i = new Image();
+    i.onload = () => ok(i);
+    i.onerror = ko;
+    i.src = dataUrl;
+  });
+  // prova a più grandezze: un QR piccolo si legge meglio grande, uno grande meglio ridotto
+  for (const lato of [1400, 900, 600]) {
+    const scala = Math.min(1, lato / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scala);
+    c.height = Math.round(img.height * scala);
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const dati = ctx.getImageData(0, 0, c.width, c.height);
+    const r = jsQR(dati.data, c.width, c.height, { inversionAttempts: "attemptBoth" });
+    if (r?.data) return r.data;
+  }
+  return "";
+}

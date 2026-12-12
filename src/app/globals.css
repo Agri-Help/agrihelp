@@ -83,3 +83,6 @@ select.campo-input option { background-color: #fff; color: var(--color-navy); }
   background: color-mix(in srgb, var(--color-petrolio) 8%, transparent); cursor: pointer;
 }
 .testo-ai .citazione:active { background: color-mix(in srgb, var(--color-petrolio) 20%, transparent); }
+
+/* riga che scorre sulla foto mentre si legge la targhetta */
+@keyframes scansione { 0% { transform: translateY(0); } 50% { transform: translateY(11.5rem); } 100% { transform: translateY(0); } }
