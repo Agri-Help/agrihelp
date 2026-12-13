@@ -25,10 +25,85 @@ export async function apriPdf(pdfjs: PdfJs, f: File): Promise<DocPdf> {
   return apriPdfA(pdfjs, f.size, async (inizio, fine) => new Uint8Array(await f.slice(inizio, fine).arrayBuffer()));
 }
 
-const PEZZO_DRIVE = 2 << 20; // il server manda al massimo pochi MB per volta
+const PEZZO_DRIVE = 2 << 20; // il server di riserva manda al massimo pochi MB per volta
 
-/** Legge un pezzo (byte da "inizio" a "fine" escluso) di un PDF su Google Drive, riprovando se la rete fa i capricci. */
+type Accesso = { id: string; gettone: string; scade: number; dimensione: number };
+const accessi = new Map<string, Promise<Accesso>>();
+
+/**
+ * Chiede all'app il gettone per leggere il PDF direttamente da Google (vale meno di un'ora, poi se ne chiede un altro).
+ * "indirizzo" dice se è un manuale dell'app (?doc=) o un PDF da importare (?id=, solo admin).
+ */
+function accessoDiretto(id: string, indirizzo: string, nuovo = false): Promise<Accesso> {
+  const chiave = `${indirizzo}${id}`;
+  let p = accessi.get(chiave);
+  if (!p || nuovo) {
+    const q = indirizzo.includes("?doc=") ? `doc=${encodeURIComponent(id)}` : `id=${encodeURIComponent(id)}`;
+    p = fetch(`/api/drive/accesso?${q}`).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.gettone) throw new Error(j.errore || `errore ${r.status}`);
+      return j as Accesso;
+    });
+    p.catch(() => accessi.delete(chiave));
+    accessi.set(chiave, p);
+  }
+  return p.then((a) => (a.scade < Date.now() + 120_000 && !nuovo ? accessoDiretto(id, indirizzo, true) : a));
+}
+
+/** Legge un pezzo direttamente da Google Drive (il traffico non passa da Vercel). */
+async function pezzoDiretto(id: string, inizio: number, fine: number, indirizzo: string): Promise<{ dati: Uint8Array; totale: number }> {
+  let ultimo: unknown;
+  for (let tentativo = 0; tentativo < 3; tentativo++) {
+    try {
+      const a = await accessoDiretto(id, indirizzo, tentativo > 0);
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(a.id)}?alt=media&supportsAllDrives=true`, {
+        headers: { authorization: `Bearer ${a.gettone}`, range: `bytes=${inizio}-${fine - 1}` },
+        cache: "no-store",
+      });
+      if (r.status !== 206 && r.status !== 200) throw new Error(`Google Drive: errore ${r.status}`);
+      const dati = new Uint8Array(await r.arrayBuffer());
+      return { dati: r.status === 200 ? dati.slice(inizio, fine) : dati, totale: a.dimensione };
+    } catch (e) {
+      ultimo = e;
+      await new Promise((ok) => setTimeout(ok, 1000 * (tentativo + 1)));
+    }
+  }
+  throw ultimo instanceof Error ? ultimo : new Error("lettura da Drive non riuscita");
+}
+
+/**
+ * Legge un pezzo (byte da "inizio" a "fine" escluso) di un PDF su Google Drive.
+ * Prima prova direttamente da Google; solo se non ci riesce passa dal server dell'app (che consuma traffico Vercel).
+ */
 async function pezzoDrive(id: string, inizio: number, fine: number, indirizzo = "/api/admin/drive/file?id="): Promise<{ dati: Uint8Array; totale: number }> {
+  try {
+    return await pezzoDiretto(id, inizio, fine, indirizzo);
+  } catch (e) {
+    console.warn("Lettura diretta da Drive non riuscita, passo dal server", e);
+  }
+  const parti: Uint8Array[] = [];
+  let totale = 0;
+  for (let da = inizio; da < fine; da += PEZZO_DRIVE) {
+    const p = await pezzoServer(id, da, Math.min(fine, da + PEZZO_DRIVE), indirizzo);
+    parti.push(p.dati);
+    totale = p.totale;
+  }
+  return { dati: unisci(parti), totale };
+}
+
+function unisci(parti: Uint8Array[]): Uint8Array {
+  if (parti.length === 1) return parti[0];
+  const tutto = new Uint8Array(parti.reduce((n, p) => n + p.length, 0));
+  let pos = 0;
+  for (const p of parti) {
+    tutto.set(p, pos);
+    pos += p.length;
+  }
+  return tutto;
+}
+
+/** Riserva: legge un pezzo passando dal server dell'app, riprovando se la rete fa i capricci. */
+async function pezzoServer(id: string, inizio: number, fine: number, indirizzo: string): Promise<{ dati: Uint8Array; totale: number }> {
   let ultimo: unknown;
   for (let tentativo = 0; tentativo < 4; tentativo++) {
     try {
@@ -50,26 +125,10 @@ async function pezzoDrive(id: string, inizio: number, fine: number, indirizzo = 
 
 /** Apre un PDF che sta su Google Drive, scaricandolo a pezzi solo quando servono. */
 export async function apriPdfDaDrive(pdfjs: PdfJs, id: string, indirizzo?: string): Promise<DocPdf> {
-  const pezzoDrive_ = (id: string, inizio: number, fine: number) => pezzoDrive(id, inizio, fine, indirizzo);
-  const primo = await pezzoDrive_(id, 0, 1 << 20);
+  const leggi = (inizio: number, fine: number) => pezzoDrive(id, inizio, fine, indirizzo);
+  const primo = await leggi(0, 1 << 20);
   const totale = primo.totale || primo.dati.length;
-  return apriPdfA(
-    pdfjs,
-    totale,
-    async (inizio, fine) => {
-      const parti: Uint8Array[] = [];
-      for (let da = inizio; da < fine; da += PEZZO_DRIVE) parti.push((await pezzoDrive_(id, da, Math.min(fine, da + PEZZO_DRIVE))).dati);
-      if (parti.length === 1) return parti[0];
-      const tutto = new Uint8Array(parti.reduce((n, p) => n + p.length, 0));
-      let pos = 0;
-      for (const p of parti) {
-        tutto.set(p, pos);
-        pos += p.length;
-      }
-      return tutto;
-    },
-    primo.dati.slice(0, Math.min(totale, 1 << 20)),
-  );
+  return apriPdfA(pdfjs, totale, async (inizio, fine) => (await leggi(inizio, fine)).dati, primo.dati.slice(0, Math.min(totale, 1 << 20)));
 }
 
 async function apriPdfA(

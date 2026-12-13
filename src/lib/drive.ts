@@ -177,3 +177,16 @@ export async function pezzoPdf(id: string, inizio: number, fine: number) {
   if (!r.ok) throw await spiegaErrore(r);
   return r;
 }
+
+/**
+ * Gettone d'accesso (sola lettura, vale meno di un'ora) e grandezza di un PDF, da dare al browser:
+ * così il browser scarica i pezzi del PDF DIRETTAMENTE da Google, senza farli passare da Vercel
+ * (il traffico dei manuali consumava i 10 GB al mese del piano gratuito di Vercel).
+ */
+export async function accessoDiretto(id: string): Promise<{ gettone: string; scade: number; dimensione: number }> {
+  const r = await api(`files/${encodeURIComponent(id)}`, { fields: "size" });
+  if (!r.ok) throw await spiegaErrore(r);
+  const j = await r.json().catch(() => ({}));
+  const valore = await accesso();
+  return { gettone: valore, scade: gettone?.scade ?? Date.now() + 30 * 60_000, dimensione: Number(j.size) || 0 };
+}
